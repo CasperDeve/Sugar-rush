@@ -374,6 +374,7 @@
             unlockedTableaus: 1,
             factoryBuilt: false,
             factorySugarBuffer: 0,
+            factorySugarMax: 50,
             factoryCubeBuffer: 0,
             factoryPressProgress: 0,
             collectorElves: 0,
@@ -1096,46 +1097,146 @@
         factoryGroup.visible = false;
         mainWorldGroup.add(factoryGroup);
 
-        const fBase = new THREE.Mesh(
-            new THREE.BoxGeometry(3.2, 0.95, 1.35),
-            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 })
+        const fFloor = new THREE.Mesh(
+            new THREE.BoxGeometry(3.9, 0.16, 1.9),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
         );
-        fBase.position.set(0, 0.475, 0);
+        fFloor.position.set(0, 0.08, 0);
+        factoryGroup.add(fFloor);
+
+        const fBase = new THREE.Mesh(
+            new THREE.BoxGeometry(3.6, 0.95, 1.45),
+            new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4, metalness: 0.25 })
+        );
+        fBase.position.set(0, 0.62, 0);
         fBase.castShadow = true;
         fBase.receiveShadow = true;
         factoryGroup.add(fBase);
 
-        const fStripe = new THREE.Mesh(
-            new THREE.BoxGeometry(3.26, 0.22, 1.4),
-            new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 })
+        const fPanelW = 3.54 / RAINBOW_COLORS.length;
+        RAINBOW_COLORS.forEach((col, i) => {
+            const p = new THREE.Mesh(
+                new THREE.BoxGeometry(fPanelW - 0.02, 0.24, 1.5),
+                new THREE.MeshStandardMaterial({ color: col, roughness: 0.3, metalness: 0.15 })
+            );
+            p.position.set(-1.77 + fPanelW * (i + 0.5), 0.96, 0);
+            factoryGroup.add(p);
+        });
+
+        const fTop = new THREE.Mesh(
+            new THREE.BoxGeometry(3.75, 0.12, 1.62),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.3, roughness: 0.25 })
         );
-        fStripe.position.set(0, 0.88, 0);
-        factoryGroup.add(fStripe);
+        fTop.position.set(0, 1.14, 0);
+        factoryGroup.add(fTop);
+
+        const fPoleL = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 2.75, 10), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.35, roughness: 0.3 }));
+        fPoleL.position.set(-1.62, 1.52, -0.48);
+        factoryGroup.add(fPoleL);
+        const fPoleR = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 2.75, 10), new THREE.MeshStandardMaterial({ color: 0xec4899, metalness: 0.35, roughness: 0.3 }));
+        fPoleR.position.set(1.62, 1.52, -0.48);
+        factoryGroup.add(fPoleR);
+
+        const fRoof = new THREE.Mesh(
+            new THREE.BoxGeometry(3.95, 0.28, 1.95),
+            new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.4 })
+        );
+        fRoof.position.set(0, 2.95, -0.1);
+        fRoof.castShadow = true;
+        factoryGroup.add(fRoof);
+
+        const fRoofTrim = new THREE.Mesh(
+            new THREE.BoxGeometry(4.02, 0.10, 2.02),
+            new THREE.MeshStandardMaterial({ map: rainbowTex, roughness: 0.25, metalness: 0.2 })
+        );
+        fRoofTrim.position.set(0, 2.82, -0.1);
+        factoryGroup.add(fRoofTrim);
 
         const fPress = new THREE.Mesh(
-            new THREE.BoxGeometry(1.1, 1.25, 1.05),
-            new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.35 })
+            new THREE.BoxGeometry(1.12, 1.15, 0.95),
+            new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.32, metalness: 0.4 })
         );
-        fPress.position.set(0, 1.55, -0.15);
+        fPress.position.set(0, 1.72, -0.12);
         fPress.castShadow = true;
         factoryGroup.add(fPress);
 
-        const fRoof = new THREE.Mesh(
-            new THREE.BoxGeometry(3.55, 0.24, 1.75),
-            new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.35 })
+        const fChimney = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.22, 0.85, 12),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.6 })
         );
-        fRoof.position.set(0, 2.32, -0.05);
-        factoryGroup.add(fRoof);
+        fChimney.position.set(-1.15, 3.42, -0.45);
+        factoryGroup.add(fChimney);
+
+        const fTankGlass = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.46, 0.46, 1.35, 16),
+            new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.2 })
+        );
+        fTankGlass.position.set(-1.12, 1.88, 0.05);
+        factoryGroup.add(fTankGlass);
+
+        const fTankFill = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.39, 0.39, 1.18, 16),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, map: sugarGrainTex, roughness: 0.8, emissive: 0xe0f2fe, emissiveIntensity: 0.12 })
+        );
+        fTankFill.position.set(-1.12, 1.29, 0.05);
+        fTankFill.scale.y = 0.01;
+        fTankFill.visible = false;
+        factoryGroup.add(fTankFill);
+
+        const fTankCapMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35, metalness: 0.5 });
+        const fTankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.50, 0.14, 16), fTankCapMat);
+        fTankCap.position.set(-1.12, 2.58, 0.05);
+        factoryGroup.add(fTankCap);
+
+        const fBelt = new THREE.Mesh(
+            new THREE.BoxGeometry(0.95, 0.14, 0.65),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 })
+        );
+        fBelt.position.set(1.05, 1.26, 0.22);
+        factoryGroup.add(fBelt);
+
+        const fSignCanvas = document.createElement('canvas');
+        fSignCanvas.width = 256; fSignCanvas.height = 96;
+        const fctx = fSignCanvas.getContext('2d');
+        fctx.fillStyle = '#0f172a';
+        fctx.fillRect(0, 0, 256, 96);
+        const fsw = 256 / stripeColors.length;
+        stripeColors.forEach((sc, i) => {
+            fctx.fillStyle = sc;
+            fctx.fillRect(i * fsw, 0, fsw, 12);
+            fctx.fillRect(i * fsw, 84, fsw, 12);
+        });
+        fctx.fillStyle = '#ffffff';
+        fctx.font = 'bold 52px sans-serif';
+        fctx.textAlign = 'center';
+        fctx.textBaseline = 'middle';
+        fctx.fillText('FABRIK', 128, 50);
+
+        const factorySign = new THREE.Mesh(
+            new THREE.BoxGeometry(2.15, 0.78, 0.14),
+            new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fSignCanvas) })
+        );
+        factorySign.position.set(0, 3.68, 0.0);
+        factoryGroup.add(factorySign);
 
         const factoryAlien = createAlienFigure(0x38bdf8, 0.78);
-        factoryAlien.position.set(0, 0.05, -1.25);
+        factoryAlien.position.set(0, 0.05, -1.28);
         factoryGroup.add(factoryAlien);
 
+        const rainbowCubeMat = new THREE.MeshStandardMaterial({
+            map: rainbowTex,
+            emissive: 0xffffff,
+            emissiveMap: rainbowTex,
+            emissiveIntensity: 0.22,
+            roughness: 0.18,
+            metalness: 0.25
+        });
+
         const factoryCubeIndicator = new THREE.Mesh(
-            new THREE.BoxGeometry(0.45, 0.45, 0.45),
-            new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xbae6fd, emissiveIntensity: 0.35, roughness: 0.2 })
+            new THREE.BoxGeometry(0.46, 0.46, 0.46),
+            rainbowCubeMat
         );
-        factoryCubeIndicator.position.set(1.1, 1.2, 0.35);
+        factoryCubeIndicator.position.set(1.08, 1.56, 0.25);
         factoryCubeIndicator.visible = false;
         factoryGroup.add(factoryCubeIndicator);
 
@@ -1143,10 +1244,21 @@
         function syncFactoryVisuals() {
             factoryGroup.visible = gameState.factoryBuilt;
             if (gameState.factoryBuilt && !factoryCollider) {
-                factoryCollider = { x: factoryPos.x, z: factoryPos.z, hw: 1.8, hd: 1.8 };
+                factoryCollider = { x: factoryPos.x, z: factoryPos.z, hw: 2.0, hd: 1.9 };
                 colliders.push(factoryCollider);
             }
             factoryCubeIndicator.visible = gameState.factoryBuilt && gameState.factoryCubeBuffer > 0;
+            const fillRatio = Math.min(1, Math.max(0, gameState.factorySugarBuffer / gameState.factorySugarMax));
+            if (fillRatio > 0.01) {
+                fTankFill.visible = true;
+                fTankFill.scale.y = fillRatio;
+                fTankFill.position.y = 1.29 + (1.18 * fillRatio) / 2;
+            } else {
+                fTankFill.visible = false;
+                fTankFill.scale.y = 0.01;
+            }
+            const isFull = gameState.factorySugarBuffer >= gameState.factorySugarMax;
+            fTankCapMat.color.setHex(isFull ? 0xef4444 : 0x0ea5e9);
         }
 
         function createCubeRoverBot() {
@@ -1177,7 +1289,7 @@
 
             const cargoCube = new THREE.Mesh(
                 new THREE.BoxGeometry(0.55, 0.55, 0.55),
-                new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 0.25 })
+                rainbowCubeMat
             );
             cargoCube.position.set(0, 0.82, -0.05);
             cargoCube.visible = false;
@@ -1557,9 +1669,15 @@
         function depositSugarToFactory() {
             if (!gameState.factoryBuilt) return;
             if (gameState.sugar <= 0) return;
-            const moved = gameState.sugar;
-            gameState.sugar = 0;
+            const space = gameState.factorySugarMax - gameState.factorySugarBuffer;
+            if (space <= 0) {
+                showToast('Speicher der Würfelfabrik ist voll!');
+                return;
+            }
+            const moved = Math.min(gameState.sugar, space);
+            gameState.sugar -= moved;
             gameState.factorySugarBuffer += moved;
+            syncFactoryVisuals();
             sfxScoop();
             showToast(`${moved} Zucker in die Würfelfabrik gelegt!`);
             updateHUD();
@@ -1760,6 +1878,26 @@
 
         const crosshairEl = document.getElementById('crosshair');
         const shopModal = document.getElementById('shop-modal');
+        const SECRET_COMBO = ['S', 'H', 'H', 'S', 'S', 'S', 'H', 'H', 'H', 'H'];
+        let secretComboInput = [];
+        let secretComboTime = 0;
+
+        function registerSecretAction(type) {
+            const now = performance.now();
+            if (now - secretComboTime > 4000) secretComboInput = [];
+            secretComboTime = now;
+            secretComboInput.push(type);
+            if (secretComboInput.length > SECRET_COMBO.length) secretComboInput.shift();
+            if (secretComboInput.length === SECRET_COMBO.length && SECRET_COMBO.every((s, i) => s === secretComboInput[i])) {
+                secretComboInput = [];
+                gameState.coins += 100000;
+                sfxUpgrade();
+                sfxCoin();
+                updateHUD();
+                showToast('🤫 Geheime Kombo! +100.000 Münzen erhalten!');
+            }
+        }
+
         function toggleShop() {
             const open = shopModal.classList.contains('hidden');
             shopModal.classList.toggle('hidden', !open);
@@ -1913,6 +2051,7 @@
         function scoopPile(pile) {
             if (hammerAnim > 0) { showToast('Warte kurz – du schlägst gerade mit dem Hammer!'); return; }
             if (spoonAnim > 0) return;
+            registerSecretAction('S');
             if (gameState.sugar >= gameState.sugarCap) { showToast('Rucksack voll! Ab zum SHOP!'); return; }
             spoonAnim = 1.0;
             sfxScoop();
@@ -1939,7 +2078,10 @@
                 if (d < bestD) { bestD = d; best = p; }
             }
             if (best) scoopPile(best);
-            else showToast('Kein Zuckerhaufen in der Nähe.');
+            else {
+                registerSecretAction('S');
+                showToast('Kein Zuckerhaufen in der Nähe.');
+            }
         }
 
         function findRootGem(obj) {
@@ -2005,6 +2147,7 @@
                     if (hammerAnim > 0) return;
 
                     hammerAnim = 1.0;
+                    registerSecretAction('H');
                     const activeHammer = HAMMERS[gameState.hammerLevel];
                     d.hp -= activeHammer.power;
                     d.shake = 0.25;
@@ -2048,6 +2191,7 @@
                 }
             } else if (spoonAnim <= 0 && hammerAnim <= 0) {
                 hammerAnim = 1.0;
+                registerSecretAction('H');
                 sfxHit();
             }
         }
@@ -2065,7 +2209,7 @@
 
             if (gameState.factoryBuilt && gameState.factorySugarBuffer >= 5) {
                 gameState.factoryPressProgress += dt;
-                fPress.position.y = 1.55 - Math.sin(gameState.factoryPressProgress * Math.PI * 3) * 0.14;
+                fPress.position.y = 1.72 - Math.sin(gameState.factoryPressProgress * Math.PI * 3) * 0.14;
                 if (gameState.factoryPressProgress >= 1.2) {
                     gameState.factoryPressProgress = 0;
                     gameState.factorySugarBuffer -= 5;
@@ -2074,7 +2218,7 @@
                     sfxUpgrade();
                 }
             } else {
-                fPress.position.y = 1.55;
+                fPress.position.y = 1.72;
             }
 
             if (gameState.comboTimer > 0) {
@@ -2255,18 +2399,29 @@
             for (const e of elves) {
                 let target = null;
                 if (e.role === 'collector') {
-                    const deliverTarget = gameState.factoryBuilt ? factoryPos : sellPos;
+                    const factoryHasSpace = gameState.factoryBuilt && gameState.factorySugarBuffer < gameState.factorySugarMax;
+                    const deliverTarget = factoryHasSpace ? factoryPos : sellPos;
                     const mustDeliver = e.carryAmt >= e.maxCarry || (e.carryAmt > 0 && sugarPiles.length === 0);
                     if (mustDeliver) {
                         target = deliverTarget;
                         if (e.mesh.position.distanceTo(deliverTarget) < 2.6) {
-                            if (gameState.factoryBuilt) {
-                                gameState.factorySugarBuffer += e.carryAmt;
-                                showToast(`Sammel-Alien lieferte ${e.carryAmt} Zucker an die Fabrik!`);
+                            if (factoryHasSpace) {
+                                const space = gameState.factorySugarMax - gameState.factorySugarBuffer;
+                                const stored = Math.min(e.carryAmt, space);
+                                gameState.factorySugarBuffer += stored;
+                                const overflow = e.carryAmt - stored;
+                                if (overflow > 0) {
+                                    const earned = Math.round(overflow * 2 * getSellMultiplier());
+                                    gameState.coins += earned;
+                                    showToast(`Fabrik voll! ${stored} eingelagert, ${overflow} verkauft (+${earned} 🪙)`);
+                                } else {
+                                    showToast(`Sammel-Alien lieferte ${stored} Zucker an die Fabrik!`);
+                                }
+                                syncFactoryVisuals();
                             } else {
                                 const earned = Math.round(e.carryAmt * 2 * getSellMultiplier());
                                 gameState.coins += earned;
-                                showToast(`Sammel-Alien verkaufte für +${earned} 🪙!`);
+                                showToast(gameState.factoryBuilt ? `Fabrik voll! Alien verkaufte für +${earned} 🪙!` : `Sammel-Alien verkaufte für +${earned} 🪙!`);
                             }
                             e.carryAmt = 0;
                             if (e.packFill) { e.packFill.visible = false; e.packFill.scale.y = 0.01; e.packFill.position.y = -0.34; }
@@ -2356,7 +2511,7 @@
         });
 
         updateHUD();
-        console.info('[Sugar Rush] Aktuelle Version geladen (v3 – Gyro, Touch-Steuerung, Fix Verkauf, Highscore, Fabrik).');
+        console.info('[Sugar Rush] Vollständige Version geladen (v3 – Gyro, Touch-Steuerung, Fix Verkauf, Highscore, Fabrik, Geheim-Kombo).');
         animate();
     </script>
 </body>
