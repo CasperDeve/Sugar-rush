@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Sugar Rush (v3.1 – Geheim-Kombo Fix)</title>
+    <title>Sugar Rush (v3.2 – Helfer-Skillbäume)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <style>
@@ -186,7 +186,7 @@
                     <h2 class="text-xl font-extrabold bg-gradient-to-r from-amber-300 via-pink-300 to-cyan-300 bg-clip-text text-transparent">
                         Sugar Rush – Werkstatt & Entwicklungsbäume
                     </h2>
-                    <p class="text-xs text-slate-300">Werkzeuge, Rucksack, Würfelzucker-Fabrik, Helfer & Skillbaum</p>
+                    <p class="text-xs text-slate-300">Werkzeuge, Rucksack, Würfelzucker-Fabrik, Helfer & Skillbäume</p>
                 </div>
                 <div class="flex items-center gap-3">
                     <span class="text-sm font-extrabold text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-xl px-3 py-1">
@@ -211,8 +211,14 @@
 
                 <!-- General Upgrades & Helpers -->
                 <section>
-                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-pink-300 mb-3">🎒 Rucksack, Tableaus & Wichtel</h3>
+                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-pink-300 mb-3">🎒 Rucksack, Fabrik & Helfer (max. 3 je Typ)</h3>
                     <div id="general-upgrades" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3"></div>
+                </section>
+
+                <!-- Alien & Robot Skill Trees -->
+                <section>
+                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-sky-300 mb-3">👽🤖 Helfer-Skillbäume (Aliens & Würfel-Roboter)</h3>
+                    <div id="helper-trees" class="space-y-4"></div>
                 </section>
 
                 <!-- Detailed Skill Tree -->
@@ -301,6 +307,37 @@
         const TABLEAU_HP = [8, 32, 128, 512];
         const TABLEAU_SUGAR_DROP = [4, 10, 22, 48];
 
+        const MAX_COLLECTOR_ELVES = 3;
+        const MAX_CUBE_BOTS = 3;
+
+        const ALIEN_SPEED_LEVELS = [
+            { name: 'Gemütlich', speed: 5.2, cost: 0 },
+            { name: 'Flott', speed: 6.8, cost: 350 },
+            { name: 'Sprinter', speed: 8.6, cost: 950 },
+            { name: 'Turbo-Alien', speed: 10.8, cost: 2400 }
+        ];
+
+        const ALIEN_CAP_LEVELS = [
+            { name: 'Mini-Rucksack', cap: 15, cost: 0 },
+            { name: 'Großer Pack', cap: 25, cost: 400 },
+            { name: 'Mega-Tank', cap: 40, cost: 1100 },
+            { name: 'Zucker-Silo', cap: 65, cost: 2800 }
+        ];
+
+        const BOT_SPEED_LEVELS = [
+            { name: 'Standard-Motor', speed: 6.8, cost: 0 },
+            { name: 'Sport-Antrieb', speed: 8.8, cost: 500 },
+            { name: 'Renn-Rover', speed: 11.2, cost: 1400 },
+            { name: 'Hyper-Drive', speed: 14.0, cost: 3500 }
+        ];
+
+        const BOT_CAP_LEVELS = [
+            { name: 'Kleine Ladefläche', cap: 2, cost: 0 },
+            { name: 'Doppel-Stapel', cap: 4, cost: 600 },
+            { name: 'XXL-Kiste', cap: 6, cost: 1600 },
+            { name: 'Mega-LKW', cap: 10, cost: 4000 }
+        ];
+
         const RAINBOW_COLORS = [0xff3b3b, 0xff9f1a, 0xffe600, 0x2ecc71, 0x0ea5e9, 0xa855f7];
 
         const HAMMERS = [
@@ -376,10 +413,15 @@
             factorySugarBuffer: 0,
             factorySugarMax: 50,
             factoryCubeBuffer: 0,
+            factoryCubeMax: 4,
             factoryPressProgress: 0,
             collectorElves: 0,
             sugarTransporters: 0,
             cubeBots: 0,
+            alienSpeedLevel: 0,
+            alienCapLevel: 0,
+            botSpeedLevel: 0,
+            botCapLevel: 0,
             skills: {},
             thirdPerson: false,
             selectedSwapCell: null,
@@ -1240,6 +1282,22 @@
         factoryCubeIndicator.visible = false;
         factoryGroup.add(factoryCubeIndicator);
 
+        const factoryCubeMeshes = [];
+        const cubeSlotOffsets = [
+            [0.86, 1.52, 0.12],
+            [1.26, 1.52, 0.12],
+            [0.86, 1.52, 0.42],
+            [1.26, 1.52, 0.42]
+        ];
+        cubeSlotOffsets.forEach(([cx, cy, cz]) => {
+            const cube = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), rainbowCubeMat);
+            cube.position.set(cx, cy, cz);
+            cube.castShadow = true;
+            cube.visible = false;
+            factoryGroup.add(cube);
+            factoryCubeMeshes.push(cube);
+        });
+
         let factoryCollider = null;
         function syncFactoryVisuals() {
             factoryGroup.visible = gameState.factoryBuilt;
@@ -1247,7 +1305,10 @@
                 factoryCollider = { x: factoryPos.x, z: factoryPos.z, hw: 2.0, hd: 1.9 };
                 colliders.push(factoryCollider);
             }
-            factoryCubeIndicator.visible = gameState.factoryBuilt && gameState.factoryCubeBuffer > 0;
+            factoryCubeIndicator.visible = false;
+            factoryCubeMeshes.forEach((mesh, idx) => {
+                mesh.visible = gameState.factoryBuilt && idx < gameState.factoryCubeBuffer;
+            });
             const fillRatio = Math.min(1, Math.max(0, gameState.factorySugarBuffer / gameState.factorySugarMax));
             if (fillRatio > 0.01) {
                 fTankFill.visible = true;
@@ -1391,7 +1452,7 @@
                 const bot = createCubeRoverBot();
                 bot.position.set(factoryPos.x + 2.2, 0, factoryPos.z + 1.4);
                 mainWorldGroup.add(bot);
-                elves.push({ role: 'cubeBot', mesh: bot, carrying: false, carryAmt: 0, maxCarry: 8, packFill: bot.userData.cargoCube });
+                elves.push({ role: 'cubeBot', mesh: bot, carrying: false, carryAmt: 0, maxCarry: BOT_CAP_LEVELS[gameState.botCapLevel].cap, packFill: bot.userData.cargoCube });
                 return;
             }
             const color = role === 'collector' ? 0x22c55e : 0xf59e0b;
@@ -1418,7 +1479,7 @@
             }
 
             mainWorldGroup.add(mesh);
-            elves.push({ role, mesh, carrying: false, carryAmt: 0, maxCarry: 15, packFill });
+            elves.push({ role, mesh, carrying: false, carryAmt: 0, maxCarry: ALIEN_CAP_LEVELS[gameState.alienCapLevel].cap, packFill });
         }
 
         // ============================================================
@@ -1694,6 +1755,25 @@
             document.getElementById('ui-swap-state').textContent = gameState.selectedSwapCell ? '2. Stein wählen' : 'Bereit';
         }
 
+        function renderUpgradeRow(title, subtitle, color, levels, currentLevel, buyFnName, statFn) {
+            return `<div class="rounded-2xl bg-slate-900/50 border border-white/10 p-3">
+                <div class="text-xs font-extrabold text-${color}-300 mb-2">${title} <span class="text-[10px] font-normal text-slate-400">(${subtitle})</span></div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    ${levels.map((lv, i) => {
+                        const owned = i <= currentLevel;
+                        const next = i === currentLevel + 1;
+                        const cls = owned ? 'border-emerald-400 bg-emerald-500/20' : next ? `border-${color}-400 bg-${color}-500/15 hover:bg-${color}-500/25 cursor-pointer` : 'border-white/10 bg-white/5 opacity-55';
+                        return `<button class="tree-node rounded-xl border p-2.5 text-left ${cls}" ${next ? '' : 'disabled'} onclick="${buyFnName}(${i})">
+                            <div class="text-[10px] font-bold text-slate-300">Stufe ${i + 1}</div>
+                            <div class="text-xs font-extrabold leading-tight my-0.5">${lv.name}</div>
+                            <div class="text-[11px] text-${color}-200">${statFn(lv)}</div>
+                            <div class="text-[11px] font-bold mt-1 ${owned ? 'text-emerald-300' : 'text-amber-300'}">${owned ? '✓ Aktiv' : lv.cost + ' 🪙'}</div>
+                        </button>`;
+                    }).join('')}
+                </div>
+            </div>`;
+        }
+
         function renderShopUI() {
             document.getElementById('hammer-tree').innerHTML = HAMMERS.map((h, i) => {
                 const owned = i <= gameState.hammerLevel;
@@ -1722,6 +1802,8 @@
             }).join('');
 
             const capCost = getCapCost();
+            const alienMaxed = gameState.collectorElves >= MAX_COLLECTOR_ELVES;
+            const botMaxed = gameState.cubeBots >= MAX_CUBE_BOTS;
             document.getElementById('general-upgrades').innerHTML = `
                 <button class="tree-node rounded-xl border border-pink-400/40 bg-pink-500/15 hover:bg-pink-500/25 p-3 text-left" onclick="buyCap()">
                     <div class="text-xs font-extrabold">🎒 Rucksack (+15 Platz)</div>
@@ -1733,17 +1815,23 @@
                     <div class="text-[11px] text-slate-300">5 Zucker → 1 Würfelzucker (12🪙)</div>
                     <div class="text-xs font-bold text-cyan-300 mt-1">${gameState.factoryBuilt ? '✓ Erbaut' : '900 🪙'}</div>
                 </button>
-                <button class="tree-node rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 p-3 text-left" onclick="buyElf('collector', 250)">
-                    <div class="text-xs font-extrabold">👽 Sammel-Alien (${gameState.collectorElves})</div>
+                <button class="tree-node rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 p-3 text-left ${alienMaxed ? 'opacity-60' : ''}" ${alienMaxed ? 'disabled' : ''} onclick="buyElf('collector', 250)">
+                    <div class="text-xs font-extrabold">👽 Sammel-Alien (${gameState.collectorElves} / ${MAX_COLLECTOR_ELVES})</div>
                     <div class="text-[11px] text-slate-300">Sammelt Zucker → Fabrik (oder Shop)</div>
-                    <div class="text-xs font-bold text-amber-300 mt-1">250 🪙</div>
+                    <div class="text-xs font-bold ${alienMaxed ? 'text-emerald-300' : 'text-amber-300'} mt-1">${alienMaxed ? '✓ Maximum erreicht' : '250 🪙'}</div>
                 </button>
-                <button class="tree-node rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 p-3 text-left" onclick="buyElf('cubeBot', 750)">
-                    <div class="text-xs font-extrabold">🤖 Würfel-Roboter (${gameState.cubeBots})</div>
+                <button class="tree-node rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 p-3 text-left ${botMaxed ? 'opacity-60' : ''}" ${botMaxed ? 'disabled' : ''} onclick="buyElf('cubeBot', 750)">
+                    <div class="text-xs font-extrabold">🤖 Würfel-Roboter (${gameState.cubeBots} / ${MAX_CUBE_BOTS})</div>
                     <div class="text-[11px] text-slate-300">Fährt Würfelzucker zum Shop</div>
-                    <div class="text-xs font-bold text-sky-300 mt-1">750 🪙</div>
+                    <div class="text-xs font-bold ${botMaxed ? 'text-emerald-300' : 'text-sky-300'} mt-1">${botMaxed ? '✓ Maximum erreicht' : '750 🪙'}</div>
                 </button>
             `;
+
+            document.getElementById('helper-trees').innerHTML =
+                renderUpgradeRow('👽 Laufgeschwindigkeit (Aliens)', 'Tempo beim Sammeln & Liefern', 'emerald', ALIEN_SPEED_LEVELS, gameState.alienSpeedLevel, 'buyAlienSpeed', lv => `Tempo: ${lv.speed.toFixed(1)}`) +
+                renderUpgradeRow('🎒 Sammelkapazität (Aliens)', 'Max. Zucker pro Alien-Lauf', 'pink', ALIEN_CAP_LEVELS, gameState.alienCapLevel, 'buyAlienCap', lv => `${lv.cap} Zucker`) +
+                renderUpgradeRow('🏎️ Fahrgeschwindigkeit (Roboter)', 'Tempo zwischen Fabrik & Shop', 'sky', BOT_SPEED_LEVELS, gameState.botSpeedLevel, 'buyBotSpeed', lv => `Tempo: ${lv.speed.toFixed(1)}`) +
+                renderUpgradeRow('📦 Tragekapazität (Roboter)', 'Max. Würfelzucker pro Fahrt', 'amber', BOT_CAP_LEVELS, gameState.botCapLevel, 'buyBotCap', lv => `${lv.cap} Würfel`);
 
             document.getElementById('skill-tree-ui').innerHTML = SKILL_BRANCHES.map(br => `
                 <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-3">
@@ -1788,12 +1876,50 @@
             showToast('Kleiner Würfelzucker-Stand erbaut! (Links)');
         };
         window.buyElf = (role, cost) => {
+            if (role === 'collector' && gameState.collectorElves >= MAX_COLLECTOR_ELVES) {
+                showToast(`Maximal ${MAX_COLLECTOR_ELVES} Sammel-Aliens erlaubt!`);
+                return;
+            }
+            if (role === 'cubeBot' && gameState.cubeBots >= MAX_CUBE_BOTS) {
+                showToast(`Maximal ${MAX_CUBE_BOTS} Würfel-Roboter erlaubt!`);
+                return;
+            }
             if (gameState.coins < cost) return;
             gameState.coins -= cost;
             if (role === 'collector') gameState.collectorElves++;
             else if (role === 'cubeBot') gameState.cubeBots++;
             else gameState.sugarTransporters++;
             sfxUpgrade(); spawnElf(role); updateHUD(); renderShopUI();
+        };
+        window.buyAlienSpeed = i => {
+            if (i !== gameState.alienSpeedLevel + 1 || gameState.coins < ALIEN_SPEED_LEVELS[i].cost) return;
+            gameState.coins -= ALIEN_SPEED_LEVELS[i].cost;
+            gameState.alienSpeedLevel = i;
+            sfxUpgrade(); updateHUD(); renderShopUI();
+            showToast(`Aliens laufen jetzt schneller: ${ALIEN_SPEED_LEVELS[i].name}!`);
+        };
+        window.buyAlienCap = i => {
+            if (i !== gameState.alienCapLevel + 1 || gameState.coins < ALIEN_CAP_LEVELS[i].cost) return;
+            gameState.coins -= ALIEN_CAP_LEVELS[i].cost;
+            gameState.alienCapLevel = i;
+            elves.forEach(e => { if (e.role === 'collector') e.maxCarry = ALIEN_CAP_LEVELS[i].cap; });
+            sfxUpgrade(); updateHUD(); renderShopUI();
+            showToast(`Alien-Sammelkapazität: ${ALIEN_CAP_LEVELS[i].cap} Zucker!`);
+        };
+        window.buyBotSpeed = i => {
+            if (i !== gameState.botSpeedLevel + 1 || gameState.coins < BOT_SPEED_LEVELS[i].cost) return;
+            gameState.coins -= BOT_SPEED_LEVELS[i].cost;
+            gameState.botSpeedLevel = i;
+            sfxUpgrade(); updateHUD(); renderShopUI();
+            showToast(`Roboter fahren schneller: ${BOT_SPEED_LEVELS[i].name}!`);
+        };
+        window.buyBotCap = i => {
+            if (i !== gameState.botCapLevel + 1 || gameState.coins < BOT_CAP_LEVELS[i].cost) return;
+            gameState.coins -= BOT_CAP_LEVELS[i].cost;
+            gameState.botCapLevel = i;
+            elves.forEach(e => { if (e.role === 'cubeBot') e.maxCarry = BOT_CAP_LEVELS[i].cap; });
+            sfxUpgrade(); updateHUD(); renderShopUI();
+            showToast(`Roboter-Tragekapazität: ${BOT_CAP_LEVELS[i].cap} Würfel!`);
         };
         window.buySkill = id => {
             const sk = ALL_SKILLS.find(s => s.id === id);
@@ -1818,7 +1944,6 @@
         const keys = {};
         let hammerAnim = 0, spoonAnim = 0;
 
-        // Gyroscope state for mobile/tablet
         let gyroEnabled = false;
         let gyroBaseBeta = null;
         let gyroBaseGamma = null;
@@ -1926,7 +2051,6 @@
             document.getElementById('btn-view').textContent = gameState.thirdPerson ? 'V: 3rd-Person' : 'V: 1st-Person';
         };
 
-        // Bind Mobile Touch D-Pad buttons
         function bindHoldButton(id, keyCode) {
             const el = document.getElementById(id);
             if (!el) return;
@@ -2198,7 +2322,6 @@
                 }
             }
 
-            // Hammer-Schwung auch ins Leere zählen (wichtig für Geheim-Kombo!)
             if (spoonAnim <= 0 && hammerAnim <= 0) {
                 hammerAnim = 1.0;
                 registerSecretAction('H');
@@ -2217,7 +2340,7 @@
             const dt = Math.min(clock.getDelta(), 0.05);
             const tNow = clock.elapsedTime;
 
-            if (gameState.factoryBuilt && gameState.factorySugarBuffer >= 5) {
+            if (gameState.factoryBuilt && gameState.factorySugarBuffer >= 5 && gameState.factoryCubeBuffer < gameState.factoryCubeMax) {
                 gameState.factoryPressProgress += dt;
                 fPress.position.y = 1.72 - Math.sin(gameState.factoryPressProgress * Math.PI * 3) * 0.14;
                 if (gameState.factoryPressProgress >= 1.2) {
@@ -2406,6 +2529,9 @@
                 }
             }
 
+            const alienSpeed = ALIEN_SPEED_LEVELS[gameState.alienSpeedLevel].speed;
+            const botSpeed = BOT_SPEED_LEVELS[gameState.botSpeedLevel].speed;
+
             for (const e of elves) {
                 let target = null;
                 if (e.role === 'collector') {
@@ -2504,7 +2630,7 @@
                     dir.y = 0;
                     if (dir.length() > 0.25) {
                         dir.normalize();
-                        const spd = e.role === 'cubeBot' ? 6.8 : 5.2;
+                        const spd = e.role === 'cubeBot' ? botSpeed : alienSpeed;
                         e.mesh.position.addScaledVector(dir, spd * dt);
                         e.mesh.rotation.y = Math.atan2(dir.x, dir.z);
                     }
@@ -2521,7 +2647,7 @@
         });
 
         updateHUD();
-        console.info('[Sugar Rush] v3.1 geladen – Geheim-Kombo (1× Löffel, 2× Hammer, 3× Löffel, 4× Hammer) funktioniert jetzt überall (auch ins Leere & per Taste H/E).');
+        console.info('[Sugar Rush] v3.2 geladen – Max. 3 Aliens & 3 Würfel-Roboter + eigene Helfer-Skillbäume.');
         animate();
     </script>
 </body>
