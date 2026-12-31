@@ -1,0 +1,2363 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sugar Rush (v3 – Touch & Gyro)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; font-family: system-ui, -apple-system, sans-serif; user-select: none; touch-action: none; }
+        #game-container { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+        .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.16); }
+        #crosshair {
+            position: fixed; left: 50%; top: 50%; width: 14px; height: 14px;
+            transform: translate(-50%, -50%); pointer-events: none; z-index: 20;
+        }
+        #crosshair::before, #crosshair::after {
+            content: ''; position: absolute; background: rgba(255,255,255,0.92); box-shadow: 0 0 4px rgba(0,0,0,0.85);
+            transition: background 0.12s ease;
+        }
+        #crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
+        #crosshair::after { top: 6px; left: 0; height: 2px; width: 14px; }
+        #crosshair.target-active::before, #crosshair.target-active::after {
+            background: #22d3ee; box-shadow: 0 0 8px #22d3ee;
+        }
+        .toast {
+            position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+            z-index: 60; pointer-events: none; transition: opacity 0.25s ease;
+        }
+        .tree-node {
+            transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+        }
+        .tree-node:hover:not(:disabled) { transform: translateY(-2px); }
+        .touch-btn {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(8px);
+            border: 1.5px solid rgba(255, 255, 255, 0.22);
+            color: white;
+            touch-action: none;
+            -webkit-tap-highlight-color: transparent;
+            transition: background 0.1s ease, transform 0.08s ease;
+        }
+        .touch-btn:active, .touch-btn.active {
+            background: rgba(56, 189, 248, 0.45);
+            transform: scale(0.94);
+        }
+    </style>
+</head>
+<body class="text-white">
+    <div id="game-container"></div>
+    <div id="crosshair"></div>
+
+    <!-- Top HUD -->
+    <div class="fixed top-3 left-3 right-3 flex items-start justify-between pointer-events-none z-30 gap-2">
+        <div class="glass rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto shadow-xl">
+            <div class="flex flex-col">
+                <span class="text-[9px] uppercase tracking-wider text-amber-300/90 font-bold">Münzen</span>
+                <span id="ui-coins" class="text-base sm:text-lg font-extrabold text-amber-300 leading-tight">0</span>
+            </div>
+            <div class="h-6 w-px bg-white/15"></div>
+            <div class="flex flex-col">
+                <span class="text-[9px] uppercase tracking-wider text-pink-300/90 font-bold">Zucker</span>
+                <span id="ui-sugar" class="text-base sm:text-lg font-extrabold text-pink-200 leading-tight">0 / 15</span>
+            </div>
+            <div class="h-6 w-px bg-white/15"></div>
+            <div class="flex flex-col">
+                <span class="text-[9px] uppercase tracking-wider text-cyan-300/90 font-bold">Würfel</span>
+                <span id="ui-cubes" class="text-base sm:text-lg font-extrabold text-cyan-200 leading-tight">0</span>
+            </div>
+            <div class="h-6 w-px bg-white/15 hidden sm:block"></div>
+            <div class="hidden sm:flex flex-col">
+                <span class="text-[9px] uppercase tracking-wider text-emerald-300/90 font-bold">Prestige</span>
+                <span id="ui-prestige" class="text-lg font-extrabold text-emerald-300 leading-tight">0</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto flex-wrap justify-end">
+            <button id="btn-gyro" class="glass hover:bg-white/15 rounded-xl px-2.5 py-2 text-xs font-bold border border-white/15" title="Bewegungssensor (Gyroskop) für Handy/Tablet">
+                📱 Gyro: Aus
+            </button>
+            <button id="btn-sound" class="glass hover:bg-white/15 rounded-xl px-2.5 py-2 text-xs font-bold" title="Sound an/aus">
+                🔊
+            </button>
+            <button id="btn-swap" class="glass rounded-xl px-3 py-2 text-xs font-bold border border-purple-400/40 hidden pointer-events-none">
+                Q: (<span id="ui-swap-state">Bereit</span>)
+            </button>
+            <button id="btn-view" class="glass hover:bg-white/15 rounded-xl px-3 py-2 text-xs font-bold hidden sm:block">
+                V: 1st-Person
+            </button>
+            <button id="btn-shop" class="bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 rounded-xl px-3 sm:px-4 py-2 text-xs font-extrabold shadow-lg border border-white/20">
+                🛠️ Shop
+            </button>
+            <button id="btn-quit" class="bg-rose-600/85 hover:bg-rose-500 rounded-xl px-3 py-2 text-xs font-extrabold shadow-lg border border-rose-300/30">
+                Beenden
+            </button>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast glass rounded-xl px-4 py-2 text-sm font-bold text-amber-200 opacity-0 shadow-lg text-center max-w-[90vw]"></div>
+
+    <!-- Mobile / Touch Controls -->
+    <div id="touch-controls" class="fixed inset-x-0 bottom-12 sm:bottom-14 px-4 flex items-end justify-between pointer-events-none z-25">
+        <!-- D-Pad (Left) -->
+        <div class="grid grid-cols-3 grid-rows-3 gap-1.5 pointer-events-auto w-36 h-36 sm:w-40 sm:h-40">
+            <div></div>
+            <button id="t-up" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-black shadow-lg" aria-label="Vorwärts">▲</button>
+            <div></div>
+            <button id="t-left" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-black shadow-lg" aria-label="Links">◀</button>
+            <button id="t-jump" class="touch-btn rounded-2xl flex items-center justify-center text-xs font-extrabold shadow-lg text-emerald-200" aria-label="Springen">⤒</button>
+            <button id="t-right" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-black shadow-lg" aria-label="Rechts">▶</button>
+            <div></div>
+            <button id="t-down" class="touch-btn rounded-2xl flex items-center justify-center text-xl font-black shadow-lg" aria-label="Rückwärts">▼</button>
+            <div></div>
+        </div>
+
+        <!-- Action Buttons (Right) -->
+        <div class="flex flex-col items-end gap-2 pointer-events-auto">
+            <button id="t-swap" class="touch-btn hidden rounded-2xl px-4 py-2 text-xs font-extrabold border-purple-400/60 text-purple-200 shadow-lg">
+                Q · Tauschen
+            </button>
+            <div class="flex items-center gap-2.5">
+                <button id="t-spoon" class="touch-btn rounded-2xl w-16 h-16 sm:w-18 sm:h-18 flex flex-col items-center justify-center shadow-lg border-cyan-300/45">
+                    <span class="text-2xl leading-none">🥄</span>
+                    <span class="text-[9px] font-bold text-cyan-200 mt-1">Löffel</span>
+                </button>
+                <button id="t-hammer" class="touch-btn rounded-2xl w-16 h-16 sm:w-18 sm:h-18 flex flex-col items-center justify-center shadow-lg border-amber-300/45">
+                    <span class="text-2xl leading-none">🔨</span>
+                    <span class="text-[9px] font-bold text-amber-200 mt-1">Hammer</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Highscore Modal on Quit -->
+    <div id="highscore-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="glass w-full max-w-md rounded-3xl shadow-2xl border border-white/20 p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-white/10 pb-3">
+                <div>
+                    <h2 class="text-xl font-extrabold bg-gradient-to-r from-amber-300 via-pink-300 to-cyan-300 bg-clip-text text-transparent">
+                        🏆 Sugar Rush – Highscore
+                    </h2>
+                    <p class="text-xs text-slate-300">Dein Endstand beim Beenden wurde gespeichert</p>
+                </div>
+                <button id="btn-close-highscore" class="bg-white/10 hover:bg-white/20 rounded-xl px-3 py-1.5 text-sm font-bold">✕</button>
+            </div>
+
+            <div class="rounded-2xl bg-amber-500/15 border border-amber-400/35 p-4 flex items-center justify-between">
+                <span class="text-sm font-bold text-amber-200">Aktuelles Geld</span>
+                <span id="hs-current-coins" class="text-2xl font-extrabold text-amber-300">0 🪙</span>
+            </div>
+
+            <div class="space-y-2">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Beste Ergebnisse</div>
+                <div id="highscore-list" class="space-y-1.5 max-h-56 overflow-y-auto pr-1"></div>
+            </div>
+
+            <div class="flex items-center gap-2.5 pt-1">
+                <button id="btn-resume-game" class="flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 rounded-xl py-2.5 text-sm font-extrabold shadow-lg">
+                    Weiterspielen
+                </button>
+                <button id="btn-clear-highscore" class="bg-white/10 hover:bg-white/20 rounded-xl px-3.5 py-2.5 text-xs font-bold text-rose-200">
+                    Liste leeren
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Center Compact Info Box -->
+    <div class="fixed bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none hidden sm:block">
+        <div class="glass rounded-xl px-3.5 py-1.5 text-[11px] leading-tight text-center shadow-lg border border-white/15 max-w-[380px]">
+            <span class="font-bold text-cyan-200">WASD</span> Laufen ·
+            <span class="font-bold text-cyan-200">Klick</span> Abbauen / Löffeln ·
+            <span class="font-bold text-purple-200">Q</span> Tauschen ·
+            <span class="font-bold text-amber-200">E</span> Löffeln ·
+            <span class="font-bold text-pink-200">V</span> Kamera ·
+            <span class="font-bold text-emerald-200">Tab</span> Werkstatt
+        </div>
+    </div>
+
+    <!-- Unified Workshop & Skill Tree Modal -->
+    <div id="shop-modal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="glass w-full max-w-5xl max-h-[88vh] rounded-3xl shadow-2xl border border-white/20 flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 bg-slate-900/70 border-b border-white/10">
+                <div>
+                    <h2 class="text-xl font-extrabold bg-gradient-to-r from-amber-300 via-pink-300 to-cyan-300 bg-clip-text text-transparent">
+                        Sugar Rush – Werkstatt & Entwicklungsbäume
+                    </h2>
+                    <p class="text-xs text-slate-300">Werkzeuge, Rucksack, Würfelzucker-Fabrik, Helfer & Skillbaum</p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span class="text-sm font-extrabold text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-xl px-3 py-1">
+                        <span id="modal-coins">0</span> Münzen
+                    </span>
+                    <button id="btn-close-shop" class="bg-white/10 hover:bg-white/20 rounded-xl px-3 py-1.5 text-sm font-bold">✕</button>
+                </div>
+            </div>
+
+            <div class="p-6 overflow-y-auto space-y-6">
+                <!-- Hammer Progression Tree -->
+                <section>
+                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-amber-300 mb-3">🔨 Abbau-Werkzeug-Baum (Schaden & Extra-Zucker je Schlag)</h3>
+                    <div id="hammer-tree" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5"></div>
+                </section>
+
+                <!-- Spoon Progression Tree -->
+                <section>
+                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-cyan-300 mb-3">🥄 Sammel-Werkzeug-Baum (Zucker pro Zug)</h3>
+                    <div id="spoon-tree" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5"></div>
+                </section>
+
+                <!-- General Upgrades & Helpers -->
+                <section>
+                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-pink-300 mb-3">🎒 Rucksack, Tableaus & Wichtel</h3>
+                    <div id="general-upgrades" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3"></div>
+                </section>
+
+                <!-- Detailed Skill Tree -->
+                <section>
+                    <h3 class="text-sm font-extrabold uppercase tracking-wider text-emerald-300 mb-3">🌳 Skillbaum (Kombos, Bomben & Spezialkräfte)</h3>
+                    <div id="skill-tree-ui" class="space-y-4"></div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 0. WEB AUDIO SOUND SYSTEM
+        // ============================================================
+        let audioCtx = null;
+        let soundEnabled = true;
+
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        function playTone(freqStart, freqEnd, duration, type = 'sine', volume = 0.14) {
+            if (!soundEnabled) return;
+            ensureAudio();
+            if (!audioCtx) return;
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freqStart, now);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+            gain.gain.setValueAtTime(volume, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + duration);
+        }
+
+        function sfxHit() {
+            playTone(190, 95, 0.09, 'triangle', 0.18);
+            playTone(520 + Math.random() * 140, 280, 0.05, 'sine', 0.08);
+        }
+
+        function sfxBreak() {
+            playTone(440, 880, 0.12, 'triangle', 0.16);
+            setTimeout(() => playTone(660, 1200, 0.14, 'sine', 0.12), 45);
+        }
+
+        function sfxBomb() {
+            playTone(140, 48, 0.35, 'sawtooth', 0.22);
+            setTimeout(() => playTone(520, 1200, 0.22, 'triangle', 0.15), 60);
+        }
+
+        function sfxScoop() {
+            playTone(320, 560, 0.09, 'sine', 0.12);
+        }
+
+        function sfxCoin() {
+            playTone(880, 1175, 0.10, 'sine', 0.14);
+            setTimeout(() => playTone(1175, 1568, 0.16, 'sine', 0.14), 70);
+        }
+
+        function sfxUpgrade() {
+            playTone(523, 659, 0.10, 'triangle', 0.13);
+            setTimeout(() => playTone(659, 784, 0.10, 'triangle', 0.13), 70);
+            setTimeout(() => playTone(784, 1046, 0.18, 'triangle', 0.14), 140);
+        }
+
+        // ============================================================
+        // 1. CONFIG & PROGRESSION DATA
+        // ============================================================
+        const ROWS = 8;
+        const COLS = 8;
+        const CELL = 0.96;
+        const TABLEAU_XS = [-14.4, -4.8, 4.8, 14.4];
+        const TABLEAU_Z = -12.0;
+        const TABLEAU_COSTS = [0, 650, 3200, 12500];
+        const TABLEAU_HP = [8, 32, 128, 512];
+        const TABLEAU_SUGAR_DROP = [4, 10, 22, 48];
+
+        const RAINBOW_COLORS = [0xff3b3b, 0xff9f1a, 0xffe600, 0x2ecc71, 0x0ea5e9, 0xa855f7];
+
+        const HAMMERS = [
+            { name: 'Mini-Hämmerchen', power: 1, sugarBonus: 1.0, cost: 0, color: 0x94a3b8 },
+            { name: 'Holz-Hammer', power: 2, sugarBonus: 1.2, cost: 45, color: 0xd97706 },
+            { name: 'Stein-Spitzhacke', power: 4, sugarBonus: 1.45, cost: 180, color: 0x64748b },
+            { name: 'Eisen-Keule', power: 8, sugarBonus: 1.75, cost: 650, color: 0xcbd5e1 },
+            { name: 'Gold-Axt', power: 16, sugarBonus: 2.15, cost: 2400, color: 0xfacc15 },
+            { name: 'Kristall-Bohrer', power: 32, sugarBonus: 2.6, cost: 9000, color: 0x38bdf8 }
+        ];
+
+        const SPOONS = [
+            { name: 'Winziger Teelöffel', amount: 1, cost: 0, color: 0xdbeafe },
+            { name: 'Großer Esslöffel', amount: 2, cost: 35, color: 0x93c5fd },
+            { name: 'Suppenkelle', amount: 5, cost: 150, color: 0x60a5fa },
+            { name: 'Gartenschaufel', amount: 12, cost: 580, color: 0x34d399 },
+            { name: 'Großer Besen', amount: 25, cost: 2200, color: 0xfbbf24 },
+            { name: 'Zucker-Sauger', amount: 50, cost: 8500, color: 0xe879f9 }
+        ];
+
+        const SKILL_BRANCHES = [
+            {
+                title: '💥 Match & Kombo-Ast',
+                color: 'emerald',
+                skills: [
+                    { id: 'match3', name: 'Match-3 Automatik', cost: 500, desc: '3 gleiche Edelsteine waagerecht oder senkrecht explodieren auf dem ganzen Tableau zu Zucker.' },
+                    { id: 'swap', name: 'Telekinese-Tausch (Q)', cost: 900, req: 'match3', desc: 'Tausche beliebige Nachbarsteine per Q – auch hinter Glas und ohne Reichweitenlimit.' },
+                    { id: 'chainCombo', name: 'Ketten-Kombo-Boost', cost: 1800, req: 'match3', desc: 'Jede direkte Folge-Explosion gibt +35% extra Zucker (stapelbar!).' }
+                ]
+            },
+            {
+                title: '💣 Spezial-Explosionen (Bomben & Laser)',
+                color: 'fuchsia',
+                skills: [
+                    { id: 'lineBlast', name: '4er-Linien-Blast', cost: 1600, req: 'match3', desc: '4 Gleiche in einer Reihe sprengen zusätzlich die komplette Zeile oder Spalte weg.' },
+                    { id: 'crossBomb', name: 'T/L-Kreuz-Bombe (3×3)', cost: 3200, req: 'lineBlast', desc: 'Schneiden sich Matches, detoniert eine 3×3-Zuckerbombe mit riesiger Schockwelle.' },
+                    { id: 'colorNova', name: '5er-Zucker-Nova', cost: 6000, req: 'crossBomb', desc: '5 Gleiche vernichten JEDEN Stein derselben Farbe auf dem ganzen Tableau!' }
+                ]
+            },
+            {
+                title: '💰 Wirtschaft & Prestige',
+                color: 'amber',
+                skills: [
+                    { id: 'goldenRush', name: 'Goldener Rausch', cost: 1400, desc: '+50% Münzen beim Verkaufen von Zucker.' },
+                    { id: 'sugarMagnet', name: 'Zucker-Magnet', cost: 2200, desc: 'Zuckerberge werden im Umkreis automatisch in deinen Rucksack gezogen.' },
+                    { id: 'prestige', name: 'Prestige-Reset', cost: 8000, desc: 'Setzt Münzen zurück für +1 Prestige (+25% Dauerbonus auf alle Verkäufe).' }
+                ]
+            }
+        ];
+
+        const ALL_SKILLS = SKILL_BRANCHES.flatMap(b => b.skills);
+
+        const GEM_TYPES = [
+            { name: 'Saphir', color: 0x0ea5e9, shape: 'diamond' },
+            { name: 'Rubin', color: 0xef4444, shape: 'octa' },
+            { name: 'Smaragd', color: 0x22c55e, shape: 'cone' },
+            { name: 'Amethyst', color: 0xc026d3, shape: 'dodeca' },
+            { name: 'Topas', color: 0xfacc15, shape: 'box' },
+            { name: 'Prisma', color: 0x38bdf8, shape: 'icosa' }
+        ];
+
+        const gameState = {
+            coins: 0,
+            sugar: 0,
+            sugarCubes: 0,
+            capLevel: 0,
+            sugarCap: 15,
+            hammerLevel: 0,
+            spoonLevel: 0,
+            prestige: 0,
+            unlockedTableaus: 1,
+            factoryBuilt: false,
+            factorySugarBuffer: 0,
+            factoryCubeBuffer: 0,
+            factoryPressProgress: 0,
+            collectorElves: 0,
+            sugarTransporters: 0,
+            cubeBots: 0,
+            skills: {},
+            thirdPerson: false,
+            selectedSwapCell: null,
+            hoveredGem: null,
+            comboCount: 0,
+            comboTimer: 0
+        };
+
+        function getSellMultiplier() {
+            const prestigeMult = 1 + gameState.prestige * 0.25;
+            const rushMult = gameState.skills.goldenRush ? 1.5 : 1.0;
+            return prestigeMult * rushMult;
+        }
+
+        // ============================================================
+        // 2. THREE.JS SCENE, RENDERER & LIGHTING
+        // ============================================================
+        const container = document.getElementById('game-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x7dd3fc);
+        scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0085);
+
+        const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.05, 320);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x1e3a1e, 0.88));
+        const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+        sun.position.set(24, 42, 26);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.camera.near = 2;
+        sun.shadow.camera.far = 120;
+        const d = 42;
+        sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+        sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+        scene.add(sun);
+
+        const mainWorldGroup = new THREE.Group();
+        scene.add(mainWorldGroup);
+
+        const colliders = [];
+
+        function createGrassTexture() {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#1f4d18';
+            ctx.fillRect(0, 0, 256, 256);
+            const greens = ['#183f12', '#265c1e', '#1b4715', '#2b6622', '#14360f'];
+            for (let i = 0; i < 1800; i++) {
+                ctx.fillStyle = greens[i % greens.length];
+                const x = Math.random() * 256;
+                const y = Math.random() * 256;
+                ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 5);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(16, 16);
+            return tex;
+        }
+
+        function createSugarGrainTexture() {
+            const c = document.createElement('canvas');
+            c.width = 128; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillRect(0, 0, 128, 128);
+            for (let i = 0; i < 1600; i++) {
+                const shade = Math.random() > 0.45 ? '#ffffff' : '#cbd5e1';
+                ctx.fillStyle = shade;
+                const sz = 1 + Math.random() * 2;
+                ctx.fillRect(Math.random() * 128, Math.random() * 128, sz, sz);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(2, 2);
+            return tex;
+        }
+        const sugarGrainTex = createSugarGrainTexture();
+
+        const ground = new THREE.Mesh(
+            new THREE.CircleGeometry(72, 64),
+            new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 0.97, metalness: 0.0 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        mainWorldGroup.add(ground);
+
+        const rockMatA = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.95, flatShading: true });
+        const rockMatB = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.92, flatShading: true });
+
+        function isClearForDecor(x, z) {
+            if (Math.abs(z - TABLEAU_Z) < 4.5 && Math.abs(x) < 21) return false;
+            if (Math.hypot(x - 24, z + 1) < 6.5) return false;
+            if (Math.hypot(x + 21, z - 1) < 6.5) return false;
+            if (z > -3.5 && z < 1.5 && x > -22 && x < 24) return false;
+            return true;
+        }
+
+        for (let i = 0; i < 42; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const dist = 5 + Math.random() * 42;
+            const x = Math.cos(ang) * dist;
+            const z = Math.sin(ang) * dist;
+            if (!isClearForDecor(x, z)) continue;
+            const s = 0.25 + Math.random() * 0.55;
+            const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), i % 2 === 0 ? rockMatA : rockMatB);
+            stone.scale.set(1.2, 0.55 + Math.random() * 0.35, 1.0);
+            stone.position.set(x, s * 0.22, z);
+            stone.rotation.set(Math.random() * 0.4, Math.random() * Math.PI, Math.random() * 0.4);
+            stone.castShadow = true;
+            stone.receiveShadow = true;
+            mainWorldGroup.add(stone);
+        }
+
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.95 });
+        const pineMatA = new THREE.MeshStandardMaterial({ color: 0x166534, flatShading: true, roughness: 0.85 });
+        const pineMatB = new THREE.MeshStandardMaterial({ color: 0x15803d, flatShading: true, roughness: 0.85 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, flatShading: true, roughness: 0.8 });
+
+        function spawnTree(x, z, type, scale = 1) {
+            const tg = new THREE.Group();
+            tg.position.set(x, 0, z);
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * scale, 0.34 * scale, 2.2 * scale, 8), trunkMat);
+            trunk.position.y = 1.1 * scale;
+            trunk.castShadow = true;
+            trunk.receiveShadow = true;
+            tg.add(trunk);
+
+            if (type === 'pine') {
+                const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.55 * scale, 2.8 * scale, 8), pineMatA);
+                c1.position.y = 2.8 * scale; c1.castShadow = true; tg.add(c1);
+                const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.25 * scale, 2.4 * scale, 8), pineMatB);
+                c2.position.y = 4.3 * scale; c2.castShadow = true; tg.add(c2);
+                const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.85 * scale, 1.9 * scale, 8), pineMatA);
+                c3.position.y = 5.6 * scale; c3.castShadow = true; tg.add(c3);
+            } else {
+                const crown1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45 * scale, 1), leafMat);
+                crown1.position.set(0, 3.1 * scale, 0); crown1.castShadow = true; tg.add(crown1);
+                const crown2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05 * scale, 0), pineMatB);
+                crown2.position.set(0.65 * scale, 2.6 * scale, 0.4 * scale); crown2.castShadow = true; tg.add(crown2);
+                const crown3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95 * scale, 0), leafMat);
+                crown3.position.set(-0.6 * scale, 2.7 * scale, -0.35 * scale); crown3.castShadow = true; tg.add(crown3);
+            }
+
+            mainWorldGroup.add(tg);
+            colliders.push({ x, z, hw: 0.55 * scale, hd: 0.55 * scale });
+        }
+
+        for (let i = 0; i < 36; i++) {
+            const ang = (i / 36) * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+            const dist = 24 + (i % 4) * 5.2 + Math.random() * 2.5;
+            const x = Math.cos(ang) * dist;
+            const z = Math.sin(ang) * dist;
+            if (!isClearForDecor(x, z)) continue;
+            spawnTree(x, z, i % 3 === 0 ? 'leaf' : 'pine', 0.85 + Math.random() * 0.45);
+        }
+
+        const pathMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(24, 3.2),
+            new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.96 })
+        );
+        pathMesh.rotation.x = -Math.PI / 2;
+        pathMesh.position.set(12, 0.02, -1);
+        mainWorldGroup.add(pathMesh);
+
+        for (let i = 0; i < 22; i++) {
+            const ang = (i / 22) * Math.PI * 2;
+            const dist = 54 + (i % 3) * 4;
+            const h = 16 + ((i * 7) % 14);
+            const r = 9 + ((i * 5) % 6);
+            const mGroup = new THREE.Group();
+            mGroup.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+            const rock = new THREE.Mesh(
+                new THREE.ConeGeometry(r, h, 7),
+                new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0x64748b : 0x475569, flatShading: true, roughness: 0.9 })
+            );
+            rock.position.y = h / 2 - 0.5;
+            mGroup.add(rock);
+            const snow = new THREE.Mesh(
+                new THREE.ConeGeometry(r * 0.38, h * 0.36, 7),
+                new THREE.MeshStandardMaterial({ color: 0xf8fafc, flatShading: true, roughness: 0.5 })
+            );
+            snow.position.y = h * 0.82;
+            mGroup.add(snow);
+            mainWorldGroup.add(mGroup);
+        }
+
+        // ============================================================
+        // 3. HELPERS: RAINBOW, GEMS, ALIEN FIGURE, VOXEL TOOLS
+        // ============================================================
+        function createRainbowTexture() {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 512;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 512, 512);
+            grad.addColorStop(0.0, '#ff3b3b');
+            grad.addColorStop(0.2, '#ff9f1a');
+            grad.addColorStop(0.4, '#ffe600');
+            grad.addColorStop(0.6, '#2ecc71');
+            grad.addColorStop(0.8, '#0ea5e9');
+            grad.addColorStop(1.0, '#a855f7');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 512);
+            return new THREE.CanvasTexture(c);
+        }
+        const rainbowTex = createRainbowTexture();
+
+        function createCrystalGemMesh(typeIndex, scale = 1) {
+            const t = GEM_TYPES[typeIndex % GEM_TYPES.length];
+            const mat = new THREE.MeshStandardMaterial({
+                color: t.color,
+                flatShading: true,
+                roughness: 0.12,
+                metalness: 0.42,
+                emissive: t.color,
+                emissiveIntensity: 0.24
+            });
+
+            if (t.shape === 'diamond') {
+                const group = new THREE.Group();
+                const crownGeo = new THREE.CylinderGeometry(0.24 * scale, 0.40 * scale, 0.18 * scale, 8);
+                const crown = new THREE.Mesh(crownGeo, mat);
+                crown.position.y = 0.22 * scale;
+                crown.castShadow = true;
+                crown.add(new THREE.LineSegments(new THREE.EdgesGeometry(crownGeo), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })));
+                group.add(crown);
+
+                const pavGeo = new THREE.ConeGeometry(0.40 * scale, 0.56 * scale, 8);
+                const pav = new THREE.Mesh(pavGeo, mat);
+                pav.rotation.x = Math.PI;
+                pav.position.y = -0.15 * scale;
+                pav.castShadow = true;
+                pav.add(new THREE.LineSegments(new THREE.EdgesGeometry(pavGeo), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })));
+                group.add(pav);
+                return group;
+            }
+
+            let geo;
+            if (t.shape === 'octa') geo = new THREE.OctahedronGeometry(0.41 * scale, 0);
+            else if (t.shape === 'cone') geo = new THREE.ConeGeometry(0.37 * scale, 0.74 * scale, 6);
+            else if (t.shape === 'dodeca') geo = new THREE.DodecahedronGeometry(0.38 * scale, 0);
+            else if (t.shape === 'box') geo = new THREE.BoxGeometry(0.56 * scale, 0.56 * scale, 0.56 * scale);
+            else geo = new THREE.IcosahedronGeometry(0.39 * scale, 0);
+
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            const edges = new THREE.EdgesGeometry(geo);
+            mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })));
+            return mesh;
+        }
+
+        function createAlienFigure(hoodieColor = 0x2563eb, scale = 1) {
+            const g = new THREE.Group();
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0x67c86f, roughness: 0.45 });
+            const hoodieMat = new THREE.MeshStandardMaterial({ color: hoodieColor, roughness: 0.7 });
+            const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.4 });
+            const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.40, 0.82, 12), hoodieMat);
+            torso.position.y = 0.72;
+            torso.castShadow = true;
+            g.add(torso);
+
+            for (const sx of [-0.08, 0.08]) {
+                const str = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 6), whiteMat);
+                str.position.set(sx, 0.90, 0.34);
+                g.add(str);
+            }
+
+            const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+            for (const lx of [-0.14, 0.14]) {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.10, 0.42, 8), legMat);
+                leg.position.set(lx, 0.21, 0);
+                g.add(leg);
+            }
+
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 18, 16), skinMat);
+            head.scale.set(1.02, 1.15, 0.95);
+            head.position.y = 1.48;
+            head.castShadow = true;
+            g.add(head);
+
+            for (const side of [-1, 1]) {
+                const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), eyeMat);
+                eye.scale.set(0.95, 1.25, 0.5);
+                eye.position.set(side * 0.17, 1.46, 0.30);
+                eye.rotation.z = side * -0.32;
+                g.add(eye);
+                const glint = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), whiteMat);
+                glint.position.set(side * 0.19, 1.51, 0.36);
+                g.add(glint);
+            }
+
+            for (const side of [-1, 1]) {
+                const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.34, 8), skinMat);
+                ant.position.set(side * 0.22, 1.94, 0);
+                ant.rotation.z = side * -0.45;
+                g.add(ant);
+                const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), skinMat);
+                bulb.position.set(side * 0.31, 2.09, 0);
+                g.add(bulb);
+            }
+
+            g.scale.setScalar(scale);
+            return g;
+        }
+
+        function createVoxelTool(grid, palette, voxelSize = 0.034) {
+            const g = new THREE.Group();
+            const h = grid.length;
+            const w = grid[0].length;
+            const geo = new THREE.BoxGeometry(voxelSize, voxelSize, voxelSize * 1.4);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const ch = grid[y][x];
+                    if (ch === '.' || !palette[ch]) continue;
+                    const mat = new THREE.MeshStandardMaterial({
+                        color: palette[ch],
+                        roughness: ch === 'k' ? 0.9 : 0.35,
+                        metalness: ch === 'm' || ch === 'h' ? 0.55 : 0.05
+                    });
+                    const v = new THREE.Mesh(geo, mat);
+                    v.position.set((x - w / 2) * voxelSize, (h - 1 - y) * voxelSize, 0);
+                    g.add(v);
+                }
+            }
+            return g;
+        }
+
+        const playerGroup = createAlienFigure(0x2563eb, 0.95);
+        mainWorldGroup.add(playerGroup);
+
+        const viewModelGroup = new THREE.Group();
+        camera.add(viewModelGroup);
+        scene.add(camera);
+
+        const hammerPivot = new THREE.Group();
+        hammerPivot.position.set(0.36, -0.56, -0.78);
+        hammerPivot.rotation.set(0.08, -0.22, 0.08);
+        viewModelGroup.add(hammerPivot);
+
+        const spoonPivot = new THREE.Group();
+        spoonPivot.position.set(-0.36, -0.56, -0.78);
+        spoonPivot.rotation.set(0.08, 0.22, -0.08);
+        viewModelGroup.add(spoonPivot);
+
+        const HAMMER_GRID = [
+            'kkkkkkkkk',
+            'kmmmmmmmk',
+            'kmhhhhhmk',
+            'kmmmmmmmk',
+            'kkkkkkkkk',
+            '...kwk...',
+            '...kwk...',
+            '...kwk...',
+            '...kwk...',
+            '...kwk...',
+            '...kwk...',
+            '...kwk...',
+            '...kkk...'
+        ];
+
+        const SPOON_GRID = [
+            '..kkkkk..',
+            '.kmmmmmk.',
+            'kmhhhhhmk',
+            'kmmmmmmmk',
+            '.kmmmmmk.',
+            '..kmmmk..',
+            '...kmk...',
+            '...kmk...',
+            '...kmk...',
+            '...kmk...',
+            '...kmk...',
+            '...kmk...',
+            '...kkk...'
+        ];
+
+        function rebuildTools() {
+            while (hammerPivot.children.length) hammerPivot.remove(hammerPivot.children[0]);
+            while (spoonPivot.children.length) spoonPivot.remove(spoonPivot.children[0]);
+            const hCol = HAMMERS[gameState.hammerLevel].color;
+            const sCol = SPOONS[gameState.spoonLevel].color;
+            const hammerMesh = createVoxelTool(HAMMER_GRID, { k: 0x0f172a, m: hCol, h: 0xffffff, w: 0x92400e }, 0.032);
+            const spoonMesh = createVoxelTool(SPOON_GRID, { k: 0x0f172a, m: sCol, h: 0xffffff }, 0.031);
+            spoonMesh.scale.setScalar(1 + gameState.spoonLevel * 0.08);
+            hammerPivot.add(hammerMesh);
+            spoonPivot.add(spoonMesh);
+        }
+        rebuildTools();
+
+        // ============================================================
+        // 4. TABLEAUS (8x8) + SILO + TELEKINESIS HIGHLIGHT RINGS
+        // ============================================================
+        const tableaus = [];
+        const interactiveGems = [];
+
+        const swapHighlight = new THREE.Mesh(
+            new THREE.RingGeometry(0.45, 0.58, 24),
+            new THREE.MeshBasicMaterial({ color: 0xe879f9, side: THREE.DoubleSide })
+        );
+        swapHighlight.visible = false;
+        mainWorldGroup.add(swapHighlight);
+
+        const hoverHighlight = new THREE.Mesh(
+            new THREE.RingGeometry(0.44, 0.56, 24),
+            new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+        );
+        hoverHighlight.visible = false;
+        mainWorldGroup.add(hoverHighlight);
+
+        class Tableau {
+            constructor(index, x) {
+                this.index = index;
+                this.group = new THREE.Group();
+                this.group.position.set(x, 0, TABLEAU_Z);
+                mainWorldGroup.add(this.group);
+
+                this.width = COLS * CELL + 0.7;
+                this.height = ROWS * CELL + 0.7;
+                this.grid = [];
+                this.lockOverlay = null;
+
+                const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.5 });
+                const silverMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.7 });
+
+                for (const lx of [-this.width / 2 + 0.35, this.width / 2 - 0.35]) {
+                    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.2, 0.75), silverMat);
+                    leg.position.set(lx, 1.1, 0);
+                    leg.castShadow = true;
+                    this.group.add(leg);
+                    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 1.2), whiteMat);
+                    foot.position.set(lx, 0.125, 0);
+                    this.group.add(foot);
+                }
+
+                const back = new THREE.Mesh(
+                    new THREE.BoxGeometry(this.width, this.height, 0.32),
+                    new THREE.MeshStandardMaterial({ map: rainbowTex, roughness: 0.45 })
+                );
+                back.position.set(0, 2.1 + this.height / 2, -0.45);
+                back.receiveShadow = true;
+                this.group.add(back);
+
+                const topBar = new THREE.Mesh(new THREE.BoxGeometry(this.width + 0.5, 0.48, 0.95), whiteMat);
+                topBar.position.set(0, 2.1 + this.height + 0.1, -0.1);
+                this.group.add(topBar);
+                const botBar = new THREE.Mesh(new THREE.BoxGeometry(this.width + 0.5, 0.48, 0.95), whiteMat);
+                botBar.position.set(0, 2.0, -0.1);
+                this.group.add(botBar);
+                for (const sx of [-this.width / 2 - 0.1, this.width / 2 + 0.1]) {
+                    const sideBar = new THREE.Mesh(new THREE.BoxGeometry(0.48, this.height + 0.7, 0.95), whiteMat);
+                    sideBar.position.set(sx, 2.1 + this.height / 2, -0.1);
+                    this.group.add(sideBar);
+                }
+
+                for (const bx of [-this.width / 2 - 0.1, this.width / 2 + 0.1]) {
+                    for (const by of [2.0, 2.1 + this.height + 0.1]) {
+                        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.15, 6), silverMat);
+                        bolt.rotation.x = Math.PI / 2;
+                        bolt.position.set(bx, by, -0.05);
+                        this.group.add(bolt);
+                    }
+                }
+
+                const glassH = (ROWS - 1) * CELL + 0.15;
+                const glass = new THREE.Mesh(
+                    new THREE.BoxGeometry(this.width - 0.25, glassH, 0.08),
+                    new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.2 })
+                );
+                glass.position.set(0, 2.25 + CELL + glassH / 2, 0.48);
+                this.group.add(glass);
+
+                const divBar = new THREE.Mesh(new THREE.BoxGeometry(this.width, 0.16, 0.26), silverMat);
+                divBar.position.set(0, 2.25 + CELL, 0.45);
+                this.group.add(divBar);
+
+                colliders.push({ x, z: TABLEAU_Z, hw: this.width / 2 + 0.2, hd: 1.0 });
+
+                this.fillGrid();
+                this.refreshLockState();
+            }
+
+            cellPos(r, c) {
+                const startX = -((COLS - 1) * CELL) / 2;
+                const startY = 2.25 + CELL / 2;
+                return new THREE.Vector3(startX + c * CELL, startY + r * CELL, 0.02);
+            }
+
+            spawnCell(r, c, startYOffset = 0, forcedType = null) {
+                const type = forcedType !== null ? forcedType : Math.floor(Math.random() * GEM_TYPES.length);
+                const mesh = createCrystalGemMesh(type, 0.92);
+                const target = this.cellPos(r, c);
+                mesh.position.set(target.x, target.y + startYOffset, target.z);
+                const maxHp = TABLEAU_HP[this.index];
+                mesh.userData = { tableau: this, r, c, type, hp: maxHp, maxHp, targetY: target.y, shake: 0 };
+                this.group.add(mesh);
+                interactiveGems.push(mesh);
+                return mesh;
+            }
+
+            swapCells(r1, c1, r2, c2) {
+                const m1 = this.grid[r1][c1];
+                const m2 = this.grid[r2][c2];
+                if (!m1 || !m2) return;
+                this.grid[r1][c1] = m2;
+                this.grid[r2][c2] = m1;
+                m1.userData.r = r2; m1.userData.c = c2;
+                m2.userData.r = r1; m2.userData.c = c1;
+                const p1 = this.cellPos(r1, c1);
+                const p2 = this.cellPos(r2, c2);
+                m1.position.copy(p2); m1.userData.targetY = p2.y; m1.userData.shake = 0.2;
+                m2.position.copy(p1); m2.userData.targetY = p1.y; m2.userData.shake = 0.2;
+            }
+
+            fillGrid() {
+                this.grid = [];
+                for (let r = 0; r < ROWS; r++) {
+                    const row = [];
+                    for (let c = 0; c < COLS; c++) row.push(this.spawnCell(r, c, 0));
+                    this.grid.push(row);
+                }
+            }
+
+            removeCell(r, c) {
+                const m = this.grid[r][c];
+                if (!m) return;
+                this.group.remove(m);
+                const idx = interactiveGems.indexOf(m);
+                if (idx !== -1) interactiveGems.splice(idx, 1);
+                this.grid[r][c] = null;
+            }
+
+            collapseColumn(c) {
+                for (let r = 0; r < ROWS; r++) {
+                    if (!this.grid[r][c]) {
+                        for (let k = r + 1; k < ROWS; k++) {
+                            if (this.grid[k][c]) {
+                                const m = this.grid[k][c];
+                                this.grid[r][c] = m;
+                                this.grid[k][c] = null;
+                                m.userData.r = r;
+                                m.userData.targetY = this.cellPos(r, c).y;
+                                break;
+                            }
+                        }
+                    }
+                    if (!this.grid[r][c]) {
+                        this.grid[r][c] = this.spawnCell(r, c, 2.2);
+                    }
+                }
+            }
+
+            refreshLockState() {
+                const locked = this.index >= gameState.unlockedTableaus;
+                if (locked && !this.lockOverlay) {
+                    const ol = new THREE.Mesh(
+                        new THREE.BoxGeometry(this.width + 0.1, this.height + 0.1, 1.25),
+                        new THREE.MeshStandardMaterial({ color: 0x0f172a, transparent: true, opacity: 0.72 })
+                    );
+                    ol.position.set(0, 2.1 + this.height / 2, 0.1);
+                    this.group.add(ol);
+                    this.lockOverlay = ol;
+                } else if (!locked && this.lockOverlay) {
+                    this.group.remove(this.lockOverlay);
+                    this.lockOverlay = null;
+                }
+            }
+        }
+
+        TABLEAU_XS.forEach((x, i) => tableaus.push(new Tableau(i, x)));
+
+        // Silo above tableaus
+        const siloGroup = new THREE.Group();
+        siloGroup.position.set(0, 14.5, TABLEAU_Z - 0.5);
+        mainWorldGroup.add(siloGroup);
+
+        const siloGlass = new THREE.Mesh(
+            new THREE.CylinderGeometry(5.6, 5.2, 4.4, 24),
+            new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.25, roughness: 0.08 })
+        );
+        siloGroup.add(siloGlass);
+
+        const siloCapMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.3 });
+        const siloTop = new THREE.Mesh(new THREE.CylinderGeometry(5.9, 5.9, 0.5, 24), siloCapMat);
+        siloTop.position.y = 2.3;
+        siloGroup.add(siloTop);
+        const siloBot = new THREE.Mesh(new THREE.CylinderGeometry(5.4, 5.4, 0.5, 24), siloCapMat);
+        siloBot.position.y = -2.3;
+        siloGroup.add(siloBot);
+
+        const siloGems = [];
+        for (let i = 0; i < 32; i++) {
+            const g = createCrystalGemMesh(i % GEM_TYPES.length, 0.75 + (i % 3) * 0.15);
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.random() * 4.2;
+            g.position.set(Math.cos(a) * r, (Math.random() - 0.5) * 3.1, Math.sin(a) * r);
+            siloGroup.add(g);
+            siloGems.push(g);
+        }
+
+        TABLEAU_XS.forEach((tx, idx) => {
+            const curve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3((idx - 1.5) * 2.4, 12.2, TABLEAU_Z - 0.5),
+                new THREE.Vector3(tx * 0.75, 11.4, TABLEAU_Z - 0.3),
+                new THREE.Vector3(tx, 10.6, TABLEAU_Z - 0.1)
+            ]);
+            const tube = new THREE.Mesh(
+                new THREE.TubeGeometry(curve, 16, 0.36, 10, false),
+                new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.52, roughness: 0.15 })
+            );
+            mainWorldGroup.add(tube);
+        });
+
+        // ============================================================
+        // 5. ALIEN SELL STATION
+        // ============================================================
+        const sellPos = new THREE.Vector3(24, 0, -1);
+        const sellGroup = new THREE.Group();
+        sellGroup.position.copy(sellPos);
+        sellGroup.rotation.y = -Math.PI * 0.65;
+        mainWorldGroup.add(sellGroup);
+        colliders.push({ x: sellPos.x, z: sellPos.z, hw: 2.0, hd: 2.0 });
+
+        const counterBase = new THREE.Mesh(
+            new THREE.BoxGeometry(3.9, 0.16, 1.45),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+        );
+        counterBase.position.set(0, 0.08, 0);
+        sellGroup.add(counterBase);
+
+        const panelW = 3.84 / RAINBOW_COLORS.length;
+        RAINBOW_COLORS.forEach((col, i) => {
+            const panel = new THREE.Mesh(
+                new THREE.BoxGeometry(panelW - 0.02, 1.0, 1.32),
+                new THREE.MeshStandardMaterial({ color: col, roughness: 0.32, metalness: 0.15 })
+            );
+            panel.position.set(-1.92 + panelW * (i + 0.5), 0.64, 0);
+            panel.castShadow = true;
+            panel.receiveShadow = true;
+            sellGroup.add(panel);
+        });
+
+        const counterTop = new THREE.Mesh(
+            new THREE.BoxGeometry(4.05, 0.12, 1.54),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.3, roughness: 0.25 })
+        );
+        counterTop.position.set(0, 1.18, 0);
+        sellGroup.add(counterTop);
+
+        const leftPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.1, 10), new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.35, roughness: 0.3 }));
+        leftPole.position.set(-1.75, 1.6, -0.4);
+        sellGroup.add(leftPole);
+        const rightPole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.1, 10), new THREE.MeshStandardMaterial({ color: 0xa855f7, metalness: 0.35, roughness: 0.3 }));
+        rightPole.position.set(1.75, 1.6, -0.4);
+        sellGroup.add(rightPole);
+
+        const roofWedgeAngle = (Math.PI * 2) / RAINBOW_COLORS.length;
+        RAINBOW_COLORS.forEach((col, i) => {
+            const wedge = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.75, 2.75, 0.62, 1, 1, false, i * roofWedgeAngle, roofWedgeAngle),
+                new THREE.MeshStandardMaterial({ color: col, roughness: 0.28, metalness: 0.2 })
+            );
+            wedge.position.set(0, 3.35, -0.35);
+            wedge.castShadow = true;
+            sellGroup.add(wedge);
+        });
+
+        const roofRim = new THREE.Mesh(new THREE.TorusGeometry(2.68, 0.08, 10, 36), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 }));
+        roofRim.rotation.x = Math.PI / 2;
+        roofRim.position.set(0, 3.04, -0.35);
+        sellGroup.add(roofRim);
+
+        const signCanvas = document.createElement('canvas');
+        signCanvas.width = 256; signCanvas.height = 96;
+        const sctx = signCanvas.getContext('2d');
+        sctx.fillStyle = '#0f172a';
+        sctx.fillRect(0, 0, 256, 96);
+        const stripeColors = ['#ff3b3b', '#ff9f1a', '#ffe600', '#2ecc71', '#0ea5e9', '#a855f7'];
+        const sw = 256 / stripeColors.length;
+        stripeColors.forEach((sc, i) => {
+            sctx.fillStyle = sc;
+            sctx.fillRect(i * sw, 0, sw, 12);
+            sctx.fillRect(i * sw, 84, sw, 12);
+        });
+        sctx.fillStyle = '#ffffff';
+        sctx.font = 'bold 56px sans-serif';
+        sctx.textAlign = 'center';
+        sctx.textBaseline = 'middle';
+        sctx.fillText('SHOP', 128, 50);
+
+        const shopSign = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.80, 0.14), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) }));
+        shopSign.position.set(0, 4.18, -0.1);
+        sellGroup.add(shopSign);
+
+        const shopAlien = createAlienFigure(0x2ecc71, 0.92);
+        shopAlien.position.set(0, 0.05, -1.55);
+        sellGroup.add(shopAlien);
+
+        // ============================================================
+        // 5b. SMALL SUGAR CUBE FACTORY STAND (LEFT SIDE)
+        // ============================================================
+        const factoryPos = new THREE.Vector3(-21, 0, -1);
+        const factoryGroup = new THREE.Group();
+        factoryGroup.position.copy(factoryPos);
+        factoryGroup.rotation.y = Math.PI * 0.45;
+        factoryGroup.visible = false;
+        mainWorldGroup.add(factoryGroup);
+
+        const fBase = new THREE.Mesh(
+            new THREE.BoxGeometry(3.2, 0.95, 1.35),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 })
+        );
+        fBase.position.set(0, 0.475, 0);
+        fBase.castShadow = true;
+        fBase.receiveShadow = true;
+        factoryGroup.add(fBase);
+
+        const fStripe = new THREE.Mesh(
+            new THREE.BoxGeometry(3.26, 0.22, 1.4),
+            new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 })
+        );
+        fStripe.position.set(0, 0.88, 0);
+        factoryGroup.add(fStripe);
+
+        const fPress = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 1.25, 1.05),
+            new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.35 })
+        );
+        fPress.position.set(0, 1.55, -0.15);
+        fPress.castShadow = true;
+        factoryGroup.add(fPress);
+
+        const fRoof = new THREE.Mesh(
+            new THREE.BoxGeometry(3.55, 0.24, 1.75),
+            new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.35 })
+        );
+        fRoof.position.set(0, 2.32, -0.05);
+        factoryGroup.add(fRoof);
+
+        const factoryAlien = createAlienFigure(0x38bdf8, 0.78);
+        factoryAlien.position.set(0, 0.05, -1.25);
+        factoryGroup.add(factoryAlien);
+
+        const factoryCubeIndicator = new THREE.Mesh(
+            new THREE.BoxGeometry(0.45, 0.45, 0.45),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xbae6fd, emissiveIntensity: 0.35, roughness: 0.2 })
+        );
+        factoryCubeIndicator.position.set(1.1, 1.2, 0.35);
+        factoryCubeIndicator.visible = false;
+        factoryGroup.add(factoryCubeIndicator);
+
+        let factoryCollider = null;
+        function syncFactoryVisuals() {
+            factoryGroup.visible = gameState.factoryBuilt;
+            if (gameState.factoryBuilt && !factoryCollider) {
+                factoryCollider = { x: factoryPos.x, z: factoryPos.z, hw: 1.8, hd: 1.8 };
+                colliders.push(factoryCollider);
+            }
+            factoryCubeIndicator.visible = gameState.factoryBuilt && gameState.factoryCubeBuffer > 0;
+        }
+
+        function createCubeRoverBot() {
+            const bot = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.55 });
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+            const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 1.25), bodyMat);
+            chassis.position.y = 0.36;
+            chassis.castShadow = true;
+            bot.add(chassis);
+
+            const sensor = new THREE.Mesh(
+                new THREE.BoxGeometry(0.48, 0.22, 0.22),
+                new THREE.MeshBasicMaterial({ color: 0x4ade80 })
+            );
+            sensor.position.set(0, 0.46, 0.64);
+            bot.add(sensor);
+
+            for (const wx of [-0.52, 0.52]) {
+                for (const wz of [-0.38, 0.38]) {
+                    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 12), wheelMat);
+                    wheel.rotation.z = Math.PI / 2;
+                    wheel.position.set(wx, 0.22, wz);
+                    bot.add(wheel);
+                }
+            }
+
+            const cargoCube = new THREE.Mesh(
+                new THREE.BoxGeometry(0.55, 0.55, 0.55),
+                new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 0.25 })
+            );
+            cargoCube.position.set(0, 0.82, -0.05);
+            cargoCube.visible = false;
+            bot.add(cargoCube);
+
+            bot.userData.cargoCube = cargoCube;
+            return bot;
+        }
+
+        // ============================================================
+        // 6. SUGAR MOUNTAINS, PARTICLES, SHOCKWAVES & ELVES
+        // ============================================================
+        const sugarPiles = [];
+        const particles = [];
+        const shockwaves = [];
+        const elves = [];
+
+        function spawnSugarPile(worldPos, colorHex, amount, startPos = null) {
+            const group = new THREE.Group();
+            group.position.set(worldPos.x, 0, worldPos.z);
+
+            const mat = new THREE.MeshStandardMaterial({ color: colorHex, map: sugarGrainTex, roughness: 0.94, metalness: 0.02, flatShading: true });
+            const brightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: sugarGrainTex, roughness: 0.85, metalness: 0.05, flatShading: true });
+
+            const baseSkirt = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.24, 11), mat);
+            baseSkirt.position.y = 0.12; baseSkirt.castShadow = true; baseSkirt.receiveShadow = true; group.add(baseSkirt);
+
+            const mainPeak = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.56, 9), mat);
+            mainPeak.position.set(0, 0.28, 0); mainPeak.rotation.y = Math.random() * Math.PI; mainPeak.castShadow = true; group.add(mainPeak);
+
+            for (const rg of [{ x: 0.22, z: 0.12, r: 0.28, h: 0.36 }, { x: -0.20, z: 0.10, r: 0.25, h: 0.32 }, { x: 0.06, z: -0.20, r: 0.26, h: 0.34 }]) {
+                const m = new THREE.Mesh(new THREE.ConeGeometry(rg.r, rg.h, 7), mat);
+                m.position.set(rg.x, rg.h * 0.5, rg.z); m.rotation.y = Math.random() * Math.PI; m.castShadow = true; group.add(m);
+            }
+
+            for (let i = 0; i < 14; i++) {
+                const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.35;
+                const rad = 0.42 + Math.random() * 0.36;
+                const sz = 0.04 + Math.random() * 0.035;
+                const grain = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), i % 3 === 0 ? brightMat : mat);
+                grain.position.set(Math.cos(ang) * rad, sz * 0.55, Math.sin(ang) * rad);
+                group.add(grain);
+            }
+
+            const baseScale = 0.72 + Math.min(amount * 0.025, 0.75);
+            group.scale.setScalar(baseScale);
+            group.userData = { amount, maxAmount: amount, baseScale };
+
+            if (startPos) {
+                group.position.copy(startPos);
+                group.userData.flying = true;
+                group.userData.targetX = worldPos.x;
+                group.userData.targetZ = worldPos.z;
+                group.userData.startX = startPos.x;
+                group.userData.startY = startPos.y;
+                group.userData.startZ = startPos.z;
+                group.userData.flightT = 0;
+                group.userData.flightDur = 0.55 + Math.random() * 0.35;
+                group.userData.arcHeight = 3.2 + Math.random() * 2.4;
+            }
+
+            mainWorldGroup.add(group);
+            sugarPiles.push(group);
+        }
+
+        function spawnBurst(pos, colorHex, count = 8, big = false) {
+            if (big) {
+                const ring = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.45, 0.08, 8, 28),
+                    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 })
+                );
+                ring.position.copy(pos);
+                ring.rotation.x = Math.PI / 2;
+                ring.userData = { life: 0.45, maxLife: 0.45, expandSpeed: 10.5 };
+                mainWorldGroup.add(ring);
+                shockwaves.push(ring);
+            }
+
+            const total = big ? Math.max(count, 26) : count;
+            for (let i = 0; i < total; i++) {
+                const sz = big ? 0.14 + Math.random() * 0.18 : 0.11;
+                const geo = big && i % 2 === 0 ? new THREE.OctahedronGeometry(sz * 0.85, 0) : new THREE.BoxGeometry(sz, sz, sz);
+                const p = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: i % 4 === 0 ? 0xffffff : colorHex }));
+                p.position.copy(pos);
+                const speed = big ? 5.5 + Math.random() * 8.5 : 2.5 + Math.random() * 2.5;
+                const ang = Math.random() * Math.PI * 2;
+                p.userData = {
+                    vel: new THREE.Vector3(Math.cos(ang) * speed, big ? 3.5 + Math.random() * 7.0 : Math.random() * 4 + 1.5, Math.sin(ang) * speed),
+                    rotSpeed: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+                    life: big ? 0.75 + Math.random() * 0.45 : 0.55
+                };
+                mainWorldGroup.add(p);
+                particles.push(p);
+            }
+        }
+
+        function spawnElf(role) {
+            if (role === 'cubeBot') {
+                const bot = createCubeRoverBot();
+                bot.position.set(factoryPos.x + 2.2, 0, factoryPos.z + 1.4);
+                mainWorldGroup.add(bot);
+                elves.push({ role: 'cubeBot', mesh: bot, carrying: false, carryAmt: 0, maxCarry: 8, packFill: bot.userData.cargoCube });
+                return;
+            }
+            const color = role === 'collector' ? 0x22c55e : 0xf59e0b;
+            const mesh = createAlienFigure(color, 0.55);
+            mesh.position.set((Math.random() - 0.5) * 6, 0, -2 + (Math.random() - 0.5) * 4);
+
+            let packFill = null;
+            if (role === 'collector') {
+                const packGroup = new THREE.Group();
+                packGroup.position.set(0, 0.86, -0.42);
+                packGroup.add(new THREE.Mesh(
+                    new THREE.BoxGeometry(0.56, 0.78, 0.34),
+                    new THREE.MeshStandardMaterial({ color: 0x334155, transparent: true, opacity: 0.48, roughness: 0.3 })
+                ));
+                packFill = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.46, 0.68, 0.26),
+                    new THREE.MeshStandardMaterial({ color: 0xf8fafc, map: sugarGrainTex, roughness: 0.85, emissive: 0xe0f2fe, emissiveIntensity: 0.15 })
+                );
+                packFill.position.y = -0.34;
+                packFill.scale.y = 0.01;
+                packFill.visible = false;
+                packGroup.add(packFill);
+                mesh.add(packGroup);
+            }
+
+            mainWorldGroup.add(mesh);
+            elves.push({ role, mesh, carrying: false, carryAmt: 0, maxCarry: 15, packFill });
+        }
+
+        // ============================================================
+        // 7. FULL 8x8 MATCH-3 / 4 / 5 / T-L BOMB DETECTOR
+        // ============================================================
+        function resolveTableauMatches(tab) {
+            if (tab.index >= gameState.unlockedTableaus) return false;
+            const toRemove = new Set();
+            const hHits = new Map();
+            const vHits = new Map();
+            const extraEvents = [];
+
+            for (let r = 0; r < ROWS; r++) {
+                let c = 0;
+                while (c < COLS) {
+                    const g0 = tab.grid[r][c];
+                    if (!g0) { c++; continue; }
+                    let end = c + 1;
+                    while (end < COLS && tab.grid[r][end] && tab.grid[r][end].userData.type === g0.userData.type) end++;
+                    const len = end - c;
+                    if (len >= 3) {
+                        for (let k = c; k < end; k++) {
+                            const key = `${r},${k}`;
+                            toRemove.add(key);
+                            hHits.set(key, len);
+                        }
+                        if (len >= 5 && gameState.skills.colorNova) {
+                            extraEvents.push({ kind: 'nova', type: g0.userData.type, r, c });
+                        } else if (len >= 4 && gameState.skills.lineBlast) {
+                            extraEvents.push({ kind: 'row', r, c });
+                        }
+                    }
+                    c = end;
+                }
+            }
+
+            for (let c = 0; c < COLS; c++) {
+                let r = 0;
+                while (r < ROWS) {
+                    const g0 = tab.grid[r][c];
+                    if (!g0) { r++; continue; }
+                    let end = r + 1;
+                    while (end < ROWS && tab.grid[end][c] && tab.grid[end][c].userData.type === g0.userData.type) end++;
+                    const len = end - r;
+                    if (len >= 3) {
+                        for (let k = r; k < end; k++) {
+                            const key = `${k},${c}`;
+                            toRemove.add(key);
+                            vHits.set(key, len);
+                        }
+                        if (len >= 5 && gameState.skills.colorNova) {
+                            extraEvents.push({ kind: 'nova', type: g0.userData.type, r, c });
+                        } else if (len >= 4 && gameState.skills.lineBlast) {
+                            extraEvents.push({ kind: 'col', r, c });
+                        }
+                    }
+                    r = end;
+                }
+            }
+
+            if (toRemove.size === 0) return false;
+
+            if (gameState.skills.crossBomb) {
+                for (const key of Array.from(toRemove)) {
+                    if (hHits.has(key) && vHits.has(key)) {
+                        const [rr, cc] = key.split(',').map(Number);
+                        extraEvents.push({ kind: 'bomb', r: rr, c: cc });
+                    }
+                }
+            }
+
+            let triggeredBomb = false;
+            for (const ev of extraEvents) {
+                triggeredBomb = true;
+                if (ev.kind === 'row') {
+                    for (let c = 0; c < COLS; c++) toRemove.add(`${ev.r},${c}`);
+                    showToast('💥 4er-Linien-Blast! Ganze Reihe gesprengt!');
+                } else if (ev.kind === 'col') {
+                    for (let r = 0; r < ROWS; r++) toRemove.add(`${r},${ev.c}`);
+                    showToast('💥 4er-Linien-Blast! Ganze Spalte gesprengt!');
+                } else if (ev.kind === 'bomb') {
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            const nr = ev.r + dr, nc = ev.c + dc;
+                            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) toRemove.add(`${nr},${nc}`);
+                        }
+                    }
+                    showToast('💣 T/L-Zucker-Bombe (3×3)!');
+                } else if (ev.kind === 'nova') {
+                    for (let r = 0; r < ROWS; r++) {
+                        for (let c = 0; c < COLS; c++) {
+                            if (tab.grid[r][c]?.userData.type === ev.type) toRemove.add(`${r},${c}`);
+                        }
+                    }
+                    showToast('🌈 5er-ZUCKER-NOVA! Alle Steine dieser Farbe explodiert!');
+                }
+            }
+
+            gameState.comboCount++;
+            gameState.comboTimer = 3.2;
+            const comboMult = gameState.skills.chainCombo ? (1 + (gameState.comboCount - 1) * 0.35) : 1;
+
+            const touchedCols = new Set();
+            let firstColor = 0xffffff;
+            let avgPos = new THREE.Vector3();
+            let countPos = 0;
+
+            for (const key of toRemove) {
+                const [r, c] = key.split(',').map(Number);
+                const m = tab.grid[r][c];
+                if (!m) continue;
+                const wp = new THREE.Vector3();
+                m.getWorldPosition(wp);
+                firstColor = GEM_TYPES[m.userData.type].color;
+                avgPos.add(wp); countPos++;
+                spawnBurst(wp, firstColor, triggeredBomb ? 14 : 9, true);
+                if (gameState.selectedSwapCell === m.userData) {
+                    gameState.selectedSwapCell = null;
+                    swapHighlight.visible = false;
+                }
+                tab.removeCell(r, c);
+                touchedCols.add(c);
+            }
+
+            if (countPos > 0) {
+                avgPos.divideScalar(countPos);
+                const sugarTotal = Math.round(
+                    toRemove.size * TABLEAU_SUGAR_DROP[tab.index] * 0.75 * HAMMERS[gameState.hammerLevel].sugarBonus * comboMult
+                );
+                const piles = Math.min(4, Math.max(1, Math.floor(toRemove.size / 2)));
+                const perPile = Math.ceil(sugarTotal / piles);
+                let rem = sugarTotal;
+                for (let i = 0; i < piles; i++) {
+                    const amt = Math.min(perPile, rem); rem -= amt;
+                    if (amt <= 0) break;
+                    const dropX = Math.max(-22, Math.min(18, avgPos.x + (Math.random() - 0.5) * 18));
+                    const dropZ = TABLEAU_Z + 4.5 + Math.random() * 14.0;
+                    spawnSugarPile(new THREE.Vector3(dropX, 0, dropZ), firstColor, amt, avgPos.clone());
+                }
+            }
+
+            for (const c of touchedCols) tab.collapseColumn(c);
+            if (triggeredBomb) sfxBomb(); else sfxBreak();
+            updateHUD();
+            return true;
+        }
+
+        // ============================================================
+        // 8. ECONOMY & UI HELPERS
+        // ============================================================
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.style.opacity = '1';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2400);
+        }
+
+        const HIGHSCORE_STORAGE_KEY = 'sugar_rush_highscores_v1';
+        function loadHighscores() {
+            try {
+                const raw = localStorage.getItem(HIGHSCORE_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch {
+                return [];
+            }
+        }
+        function saveHighscoreEntry(coins, prestige, cubes) {
+            const list = loadHighscores();
+            const entry = {
+                coins: Math.floor(coins),
+                prestige: prestige,
+                cubes: cubes,
+                date: new Date().toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+            };
+            list.push(entry);
+            list.sort((a, b) => b.coins - a.coins);
+            const trimmed = list.slice(0, 8);
+            try {
+                localStorage.setItem(HIGHSCORE_STORAGE_KEY, JSON.stringify(trimmed));
+            } catch {}
+            return trimmed;
+        }
+        function renderHighscoreModal(currentCoins) {
+            document.getElementById('hs-current-coins').textContent = `${Math.floor(currentCoins).toLocaleString('de-DE')} 🪙`;
+            const list = loadHighscores();
+            const containerEl = document.getElementById('highscore-list');
+            if (list.length === 0) {
+                containerEl.innerHTML = '<div class="text-xs text-slate-400 py-3 text-center">Noch keine Einträge gespeichert.</div>';
+                return;
+            }
+            containerEl.innerHTML = list.map((item, idx) => {
+                const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                return `<div class="flex items-center justify-between rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-xs">
+                    <div class="flex items-center gap-2.5">
+                        <span class="font-extrabold w-6">${medal}</span>
+                        <span class="text-slate-300">${item.date || ''}</span>
+                        <span class="text-[10px] text-emerald-300/90">P${item.prestige || 0}</span>
+                    </div>
+                    <span class="font-extrabold text-amber-300">${Number(item.coins || 0).toLocaleString('de-DE')} 🪙</span>
+                </div>`;
+            }).join('');
+        }
+        function openQuitHighscore() {
+            shopModal.classList.add('hidden');
+            shopModal.classList.remove('flex');
+            document.exitPointerLock?.();
+            const finalCoins = Math.floor(gameState.coins);
+            saveHighscoreEntry(finalCoins, gameState.prestige, gameState.sugarCubes);
+            renderHighscoreModal(finalCoins);
+            const hsModal = document.getElementById('highscore-modal');
+            hsModal.classList.remove('hidden');
+            hsModal.classList.add('flex');
+            sfxCoin();
+        }
+        function closeQuitHighscore() {
+            const hsModal = document.getElementById('highscore-modal');
+            hsModal.classList.add('hidden');
+            hsModal.classList.remove('flex');
+        }
+
+        function getCapCost() {
+            return Math.round(90 * Math.pow(1.65, gameState.capLevel));
+        }
+
+        function sellAllSugar() {
+            let earned = 0;
+            if (gameState.sugarCubes > 0) {
+                earned += Math.round(gameState.sugarCubes * 12 * getSellMultiplier());
+                gameState.sugarCubes = 0;
+            }
+            if (gameState.sugar > 0) {
+                earned += Math.round(gameState.sugar * 2 * getSellMultiplier());
+                gameState.sugar = 0;
+            }
+            if (earned > 0) {
+                gameState.coins += earned;
+                sfxCoin();
+                showToast(`+${earned} Münzen verkauft!`);
+                updateHUD();
+            } else {
+                showToast('Kein Zucker oder Würfelzucker zum Verkaufen dabei!');
+            }
+        }
+
+        function depositSugarToFactory() {
+            if (!gameState.factoryBuilt) return;
+            if (gameState.sugar <= 0) return;
+            const moved = gameState.sugar;
+            gameState.sugar = 0;
+            gameState.factorySugarBuffer += moved;
+            sfxScoop();
+            showToast(`${moved} Zucker in die Würfelfabrik gelegt!`);
+            updateHUD();
+        }
+
+        function updateHUD() {
+            document.getElementById('ui-coins').textContent = Math.floor(gameState.coins);
+            document.getElementById('modal-coins').textContent = Math.floor(gameState.coins);
+            document.getElementById('ui-sugar').textContent = `${gameState.sugar} / ${gameState.sugarCap}`;
+            document.getElementById('ui-cubes').textContent = gameState.sugarCubes;
+            document.getElementById('ui-prestige').textContent = gameState.prestige;
+            document.getElementById('btn-swap').classList.toggle('hidden', !gameState.skills.swap);
+            document.getElementById('t-swap').classList.toggle('hidden', !gameState.skills.swap);
+            document.getElementById('ui-swap-state').textContent = gameState.selectedSwapCell ? '2. Stein wählen' : 'Bereit';
+        }
+
+        function renderShopUI() {
+            document.getElementById('hammer-tree').innerHTML = HAMMERS.map((h, i) => {
+                const owned = i <= gameState.hammerLevel;
+                const next = i === gameState.hammerLevel + 1;
+                const bonusPct = Math.round((h.sugarBonus - 1) * 100);
+                const cls = owned ? 'border-emerald-400 bg-emerald-500/20' : next ? 'border-amber-400 bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer' : 'border-white/10 bg-white/5 opacity-60';
+                return `<button class="tree-node rounded-xl border p-2.5 text-left ${cls}" ${next ? '' : 'disabled'} onclick="buyHammer(${i})">
+                    <div class="text-[10px] font-bold text-slate-300">Stufe ${i + 1}</div>
+                    <div class="text-xs font-extrabold leading-tight my-0.5">${h.name}</div>
+                    <div class="text-[11px] text-amber-200">Kraft: ${h.power}</div>
+                    <div class="text-[10px] text-pink-200">+${bonusPct}% Zucker</div>
+                    <div class="text-[11px] font-bold mt-1 ${owned ? 'text-emerald-300' : 'text-amber-300'}">${owned ? '✓ Aktiv' : h.cost + ' 🪙'}</div>
+                </button>`;
+            }).join('');
+
+            document.getElementById('spoon-tree').innerHTML = SPOONS.map((s, i) => {
+                const owned = i <= gameState.spoonLevel;
+                const next = i === gameState.spoonLevel + 1;
+                const cls = owned ? 'border-emerald-400 bg-emerald-500/20' : next ? 'border-cyan-400 bg-cyan-500/15 hover:bg-cyan-500/25 cursor-pointer' : 'border-white/10 bg-white/5 opacity-60';
+                return `<button class="tree-node rounded-xl border p-2.5 text-left ${cls}" ${next ? '' : 'disabled'} onclick="buySpoon(${i})">
+                    <div class="text-[10px] font-bold text-slate-300">Stufe ${i + 1}</div>
+                    <div class="text-xs font-extrabold leading-tight my-0.5">${s.name}</div>
+                    <div class="text-[11px] text-cyan-200">+${s.amount} / Zug</div>
+                    <div class="text-[11px] font-bold mt-1 ${owned ? 'text-emerald-300' : 'text-cyan-300'}">${owned ? '✓ Aktiv' : s.cost + ' 🪙'}</div>
+                </button>`;
+            }).join('');
+
+            const capCost = getCapCost();
+            document.getElementById('general-upgrades').innerHTML = `
+                <button class="tree-node rounded-xl border border-pink-400/40 bg-pink-500/15 hover:bg-pink-500/25 p-3 text-left" onclick="buyCap()">
+                    <div class="text-xs font-extrabold">🎒 Rucksack (+15 Platz)</div>
+                    <div class="text-[11px] text-slate-300">Aktuell: ${gameState.sugarCap} Zucker</div>
+                    <div class="text-xs font-bold text-pink-300 mt-1">${capCost} 🪙</div>
+                </button>
+                <button class="tree-node rounded-xl border border-cyan-400/40 bg-cyan-500/15 hover:bg-cyan-500/25 p-3 text-left" ${gameState.factoryBuilt ? 'disabled' : ''} onclick="buyFactory()">
+                    <div class="text-xs font-extrabold">🧊 Würfelfabrik-Stand</div>
+                    <div class="text-[11px] text-slate-300">5 Zucker → 1 Würfelzucker (12🪙)</div>
+                    <div class="text-xs font-bold text-cyan-300 mt-1">${gameState.factoryBuilt ? '✓ Erbaut' : '900 🪙'}</div>
+                </button>
+                <button class="tree-node rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 p-3 text-left" onclick="buyElf('collector', 250)">
+                    <div class="text-xs font-extrabold">👽 Sammel-Alien (${gameState.collectorElves})</div>
+                    <div class="text-[11px] text-slate-300">Sammelt Zucker → Fabrik (oder Shop)</div>
+                    <div class="text-xs font-bold text-amber-300 mt-1">250 🪙</div>
+                </button>
+                <button class="tree-node rounded-xl border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 p-3 text-left" onclick="buyElf('cubeBot', 750)">
+                    <div class="text-xs font-extrabold">🤖 Würfel-Roboter (${gameState.cubeBots})</div>
+                    <div class="text-[11px] text-slate-300">Fährt Würfelzucker zum Shop</div>
+                    <div class="text-xs font-bold text-sky-300 mt-1">750 🪙</div>
+                </button>
+            `;
+
+            document.getElementById('skill-tree-ui').innerHTML = SKILL_BRANCHES.map(br => `
+                <div class="rounded-2xl bg-slate-900/50 border border-white/10 p-3">
+                    <div class="text-xs font-extrabold text-${br.color}-300 mb-2">${br.title}</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        ${br.skills.map(sk => {
+                            const owned = !!gameState.skills[sk.id];
+                            const locked = sk.req && !gameState.skills[sk.req];
+                            return `<button class="tree-node rounded-xl border p-3 text-left ${owned ? 'border-emerald-400 bg-emerald-500/20' : locked ? 'border-white/10 bg-white/5 opacity-55' : 'border-emerald-300/40 bg-slate-800/70 hover:bg-slate-700/70'}" ${owned || locked ? 'disabled' : ''} onclick="buySkill('${sk.id}')">
+                                <div class="text-xs font-extrabold">${sk.name}</div>
+                                <div class="text-[11px] text-slate-300 my-1 leading-snug">${sk.desc}</div>
+                                <div class="text-xs font-bold ${owned ? 'text-emerald-300' : 'text-amber-300'}">${owned ? '✓ Freigeschaltet' : (locked ? '🔒 Vorstufe nötig' : sk.cost + ' 🪙')}</div>
+                            </button>`;
+                        }).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.buyHammer = i => {
+            if (i !== gameState.hammerLevel + 1 || gameState.coins < HAMMERS[i].cost) return;
+            gameState.coins -= HAMMERS[i].cost; gameState.hammerLevel = i;
+            sfxUpgrade(); rebuildTools(); updateHUD(); renderShopUI(); showToast(`${HAMMERS[i].name} ausgerüstet!`);
+        };
+        window.buySpoon = i => {
+            if (i !== gameState.spoonLevel + 1 || gameState.coins < SPOONS[i].cost) return;
+            gameState.coins -= SPOONS[i].cost; gameState.spoonLevel = i;
+            sfxUpgrade(); rebuildTools(); updateHUD(); renderShopUI(); showToast(`${SPOONS[i].name} ausgerüstet!`);
+        };
+        window.buyCap = () => {
+            const c = getCapCost();
+            if (gameState.coins < c) return;
+            gameState.coins -= c; gameState.capLevel++; gameState.sugarCap += 15;
+            sfxUpgrade(); updateHUD(); renderShopUI();
+        };
+        window.buyFactory = () => {
+            if (gameState.factoryBuilt || gameState.coins < 900) return;
+            gameState.coins -= 900;
+            gameState.factoryBuilt = true;
+            syncFactoryVisuals();
+            sfxUpgrade(); updateHUD(); renderShopUI();
+            showToast('Kleiner Würfelzucker-Stand erbaut! (Links)');
+        };
+        window.buyElf = (role, cost) => {
+            if (gameState.coins < cost) return;
+            gameState.coins -= cost;
+            if (role === 'collector') gameState.collectorElves++;
+            else if (role === 'cubeBot') gameState.cubeBots++;
+            else gameState.sugarTransporters++;
+            sfxUpgrade(); spawnElf(role); updateHUD(); renderShopUI();
+        };
+        window.buySkill = id => {
+            const sk = ALL_SKILLS.find(s => s.id === id);
+            if (!sk || gameState.coins < sk.cost) return;
+            if (id === 'prestige') {
+                gameState.prestige++;
+                gameState.coins = 0; gameState.sugar = 0;
+                showToast(`Prestige ${gameState.prestige} erreicht! (+25% Bonus)`);
+            } else {
+                gameState.coins -= sk.cost;
+                gameState.skills[id] = true;
+                showToast(`${sk.name} freigeschaltet!`);
+            }
+            sfxUpgrade(); updateHUD(); renderShopUI();
+        };
+
+        // ============================================================
+        // 9. INPUT, TOUCH CONTROLS, GYROSCOPE, RAYCASTING & ACTIONS
+        // ============================================================
+        const playerPos = new THREE.Vector3(0, 0, 2.5);
+        let yaw = 0, pitch = 0, velY = 0, onGround = true;
+        const keys = {};
+        let hammerAnim = 0, spoonAnim = 0;
+
+        // Gyroscope state for mobile/tablet
+        let gyroEnabled = false;
+        let gyroBaseBeta = null;
+        let gyroBaseGamma = null;
+        let gyroBaseYaw = 0;
+        let gyroBasePitch = 0;
+
+        function onDeviceOrientation(e) {
+            if (!gyroEnabled || !shopModal.classList.contains('hidden')) return;
+            if (e.beta === null || e.gamma === null) return;
+            if (gyroBaseBeta === null || gyroBaseGamma === null) {
+                gyroBaseBeta = e.beta;
+                gyroBaseGamma = e.gamma;
+                gyroBaseYaw = yaw;
+                gyroBasePitch = pitch;
+                return;
+            }
+            const dBeta = e.beta - gyroBaseBeta;
+            const dGamma = e.gamma - gyroBaseGamma;
+            pitch = Math.max(-1.0, Math.min(1.0, gyroBasePitch + dBeta * 0.022));
+            yaw = gyroBaseYaw - dGamma * 0.028;
+        }
+
+        const btnGyro = document.getElementById('btn-gyro');
+        async function toggleGyro() {
+            if (gyroEnabled) {
+                gyroEnabled = false;
+                window.removeEventListener('deviceorientation', onDeviceOrientation);
+                btnGyro.textContent = '📱 Gyro: Aus';
+                btnGyro.classList.remove('border-cyan-400', 'text-cyan-200');
+                showToast('Bewegungssensor deaktiviert.');
+                return;
+            }
+            if (typeof DeviceOrientationEvent === 'undefined') {
+                showToast('Dieses Gerät unterstützt keinen Bewegungssensor.');
+                return;
+            }
+            try {
+                if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    const perm = await DeviceOrientationEvent.requestPermission();
+                    if (perm !== 'granted') {
+                        showToast('Zugriff auf Bewegungssensor abgelehnt.');
+                        return;
+                    }
+                }
+                gyroBaseBeta = null;
+                gyroBaseGamma = null;
+                gyroEnabled = true;
+                window.addEventListener('deviceorientation', onDeviceOrientation);
+                btnGyro.textContent = '📱 Gyro: An';
+                btnGyro.classList.add('border-cyan-400', 'text-cyan-200');
+                showToast('Gyro aktiv! Kippe dein Handy zum Umsehen.');
+            } catch {
+                showToast('Gyroskop konnte nicht gestartet werden (HTTPS nötig).');
+            }
+        }
+        btnGyro.onclick = toggleGyro;
+
+        const crosshairEl = document.getElementById('crosshair');
+        const shopModal = document.getElementById('shop-modal');
+        function toggleShop() {
+            const open = shopModal.classList.contains('hidden');
+            shopModal.classList.toggle('hidden', !open);
+            shopModal.classList.toggle('flex', open);
+            if (open) { renderShopUI(); document.exitPointerLock?.(); }
+        }
+        document.getElementById('btn-shop').onclick = toggleShop;
+        document.getElementById('btn-close-shop').onclick = toggleShop;
+        document.getElementById('btn-quit').onclick = openQuitHighscore;
+        document.getElementById('btn-close-highscore').onclick = closeQuitHighscore;
+        document.getElementById('btn-resume-game').onclick = closeQuitHighscore;
+        document.getElementById('btn-clear-highscore').onclick = () => {
+            try { localStorage.removeItem(HIGHSCORE_STORAGE_KEY); } catch {}
+            renderHighscoreModal(gameState.coins);
+            showToast('Highscore-Liste geleert.');
+        };
+        document.getElementById('btn-sound').onclick = () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('btn-sound').textContent = soundEnabled ? '🔊' : '🔇';
+            if (soundEnabled) ensureAudio();
+        };
+        document.getElementById('btn-view').onclick = () => {
+            gameState.thirdPerson = !gameState.thirdPerson;
+            document.getElementById('btn-view').textContent = gameState.thirdPerson ? 'V: 3rd-Person' : 'V: 1st-Person';
+        };
+
+        // Bind Mobile Touch D-Pad buttons
+        function bindHoldButton(id, keyCode) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const start = ev => { ev.preventDefault(); ev.stopPropagation(); ensureAudio(); keys[keyCode] = true; el.classList.add('active'); };
+            const end = ev => { ev.preventDefault(); ev.stopPropagation(); keys[keyCode] = false; el.classList.remove('active'); };
+            el.addEventListener('pointerdown', start);
+            el.addEventListener('pointerup', end);
+            el.addEventListener('pointerleave', end);
+            el.addEventListener('pointercancel', end);
+        }
+        bindHoldButton('t-up', 'KeyW');
+        bindHoldButton('t-down', 'KeyS');
+        bindHoldButton('t-left', 'KeyA');
+        bindHoldButton('t-right', 'KeyD');
+        bindHoldButton('t-jump', 'Space');
+
+        document.getElementById('t-spoon').addEventListener('pointerdown', ev => {
+            ev.preventDefault(); ev.stopPropagation(); ensureAudio();
+            scoopNearestPile();
+        });
+        document.getElementById('t-hammer').addEventListener('pointerdown', ev => {
+            ev.preventDefault(); ev.stopPropagation(); ensureAudio();
+            performActionAtNDC(0, 0, true);
+        });
+        document.getElementById('t-swap').addEventListener('pointerdown', ev => {
+            ev.preventDefault(); ev.stopPropagation(); ensureAudio();
+            handleTelekinesisKey();
+        });
+
+        function handleTelekinesisKey() {
+            if (!gameState.skills.swap) {
+                showToast('Schalte zuerst „Telekinese-Tausch (Q)“ im Skillbaum frei!');
+                return;
+            }
+            const m = gameState.hoveredGem;
+            if (!m) {
+                if (gameState.selectedSwapCell) {
+                    gameState.selectedSwapCell = null;
+                    swapHighlight.visible = false;
+                    updateHUD();
+                    showToast('Auswahl aufgehoben.');
+                } else {
+                    showToast('Ziele mit dem Fadenkreuz auf einen Stein.');
+                }
+                return;
+            }
+            const d = m.userData;
+            if (d.tableau.index >= gameState.unlockedTableaus) { showToast('Tableau gesperrt!'); return; }
+
+            if (!gameState.selectedSwapCell) {
+                gameState.selectedSwapCell = d;
+                const wp = new THREE.Vector3();
+                m.getWorldPosition(wp);
+                swapHighlight.position.set(wp.x, wp.y, wp.z + 0.52);
+                swapHighlight.visible = true;
+                sfxScoop();
+                updateHUD();
+                showToast('1. Stein gewählt – ziele auf einen Nachbarn und drücke Q!');
+            } else {
+                const a = gameState.selectedSwapCell;
+                const isAdjacent = Math.abs(a.r - d.r) + Math.abs(a.c - d.c) === 1;
+                if (a.tableau === d.tableau && a.r === d.r && a.c === d.c) {
+                    gameState.selectedSwapCell = null;
+                    swapHighlight.visible = false;
+                    updateHUD();
+                    showToast('Auswahl aufgehoben.');
+                } else if (a.tableau === d.tableau && isAdjacent) {
+                    a.tableau.swapCells(a.r, a.c, d.r, d.c);
+                    gameState.selectedSwapCell = null;
+                    swapHighlight.visible = false;
+                    sfxUpgrade();
+                    updateHUD();
+                    if (gameState.skills.match3) resolveTableauMatches(a.tableau);
+                    showToast('Steine per Telekinese getauscht!');
+                } else {
+                    gameState.selectedSwapCell = d;
+                    const wp = new THREE.Vector3();
+                    m.getWorldPosition(wp);
+                    swapHighlight.position.set(wp.x, wp.y, wp.z + 0.52);
+                    swapHighlight.visible = true;
+                    sfxScoop();
+                    updateHUD();
+                    showToast('Neuer 1. Stein gewählt – wähle einen direkten Nachbarn!');
+                }
+            }
+        }
+
+        window.addEventListener('keydown', e => {
+            keys[e.code] = true;
+            if (e.code === 'Tab' || e.code === 'KeyB') { e.preventDefault(); toggleShop(); }
+            if (e.code === 'KeyV') document.getElementById('btn-view').click();
+            if (e.code === 'KeyQ' && shopModal.classList.contains('hidden')) handleTelekinesisKey();
+            if (e.code === 'KeyE') scoopNearestPile();
+        });
+        window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+        let isDragging = false, lastX = 0, lastY = 0, movedDist = 0;
+        renderer.domElement.addEventListener('pointerdown', e => {
+            ensureAudio();
+            isDragging = true; lastX = e.clientX; lastY = e.clientY; movedDist = 0;
+        });
+        window.addEventListener('pointermove', e => {
+            if (!isDragging || !shopModal.classList.contains('hidden')) return;
+            const dx = e.clientX - lastX, dy = e.clientY - lastY;
+            movedDist += Math.abs(dx) + Math.abs(dy);
+            lastX = e.clientX; lastY = e.clientY;
+            yaw -= dx * 0.0055;
+            pitch = Math.max(-1.0, Math.min(1.0, pitch - dy * 0.0045));
+            if (gyroEnabled) {
+                gyroBaseBeta = null;
+                gyroBaseGamma = null;
+            }
+        });
+        window.addEventListener('pointerup', e => {
+            if (!isDragging) return;
+            isDragging = false;
+            if (movedDist > 10 || !shopModal.classList.contains('hidden')) return;
+            const ndcX = (e.clientX / window.innerWidth) * 2 - 1;
+            const ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
+            performActionAtNDC(ndcX, ndcY, false);
+        });
+
+        const raycaster = new THREE.Raycaster();
+        function scoopPile(pile) {
+            if (hammerAnim > 0) { showToast('Warte kurz – du schlägst gerade mit dem Hammer!'); return; }
+            if (spoonAnim > 0) return;
+            if (gameState.sugar >= gameState.sugarCap) { showToast('Rucksack voll! Ab zum SHOP!'); return; }
+            spoonAnim = 1.0;
+            sfxScoop();
+            const take = Math.min(SPOONS[gameState.spoonLevel].amount, pile.userData.amount, gameState.sugarCap - gameState.sugar);
+            gameState.sugar += take;
+            pile.userData.amount -= take;
+            const ratio = Math.max(0.22, pile.userData.amount / pile.userData.maxAmount);
+            pile.scale.set(
+                pile.userData.baseScale * (0.45 + 0.55 * ratio),
+                pile.userData.baseScale * (0.25 + 0.75 * ratio),
+                pile.userData.baseScale * (0.45 + 0.55 * ratio)
+            );
+            if (pile.userData.amount <= 0) {
+                mainWorldGroup.remove(pile);
+                const i = sugarPiles.indexOf(pile);
+                if (i !== -1) sugarPiles.splice(i, 1);
+            }
+            updateHUD();
+        }
+        function scoopNearestPile() {
+            let best = null, bestD = 7.5;
+            for (const p of sugarPiles) {
+                const d = p.position.distanceTo(playerPos);
+                if (d < bestD) { bestD = d; best = p; }
+            }
+            if (best) scoopPile(best);
+            else showToast('Kein Zuckerhaufen in der Nähe.');
+        }
+
+        function findRootGem(obj) {
+            let cur = obj;
+            while (cur && (!cur.userData || !cur.userData.tableau)) cur = cur.parent;
+            return cur;
+        }
+        function findRootPile(obj) {
+            let cur = obj;
+            while (cur && (!cur.userData || typeof cur.userData.amount !== 'number')) cur = cur.parent;
+            return cur;
+        }
+
+        function performActionAtNDC(ndcX, ndcY, hammerOnly) {
+            raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+
+            if (!hammerOnly) {
+                if (raycaster.intersectObject(sellGroup, true).length > 0 && playerPos.distanceTo(sellPos) < 10) {
+                    sellAllSugar(); return;
+                }
+                if (gameState.factoryBuilt && raycaster.intersectObject(factoryGroup, true).length > 0 && playerPos.distanceTo(factoryPos) < 10) {
+                    if (gameState.factoryCubeBuffer > 0) {
+                        gameState.sugarCubes += gameState.factoryCubeBuffer;
+                        const got = gameState.factoryCubeBuffer;
+                        gameState.factoryCubeBuffer = 0;
+                        syncFactoryVisuals();
+                        sfxCoin();
+                        showToast(`+${got} Würfelzucker eingepackt!`);
+                        updateHUD();
+                    } else {
+                        depositSugarToFactory();
+                    }
+                    return;
+                }
+                if (playerPos.distanceTo(sellPos) < 4.2 && (gameState.sugar > 0 || gameState.sugarCubes > 0)) sellAllSugar();
+                if (gameState.factoryBuilt && playerPos.distanceTo(factoryPos) < 4.2) {
+                    if (gameState.sugar > 0) depositSugarToFactory();
+                    if (gameState.factoryCubeBuffer > 0) {
+                        const got = gameState.factoryCubeBuffer;
+                        gameState.factoryCubeBuffer = 0;
+                        syncFactoryVisuals();
+                        sfxCoin();
+                        showToast(`+${got} Würfelzucker mitgenommen!`);
+                        updateHUD();
+                    }
+                }
+            }
+
+            const gemHits = raycaster.intersectObjects(interactiveGems, true);
+            if (gemHits.length > 0) {
+                const m = findRootGem(gemHits[0].object);
+                if (m) {
+                    const d = m.userData;
+                    const wp = new THREE.Vector3();
+                    m.getWorldPosition(wp);
+                    if (playerPos.distanceTo(wp) > 9.5) {
+                        showToast('Zu weit weg – stell dich direkt vor das Tableau!');
+                        return;
+                    }
+                    if (d.tableau.index >= gameState.unlockedTableaus) { showToast('Tableau gesperrt!'); return; }
+                    if (d.r !== 0) { showToast('Glasscheibe! Nur die unterste Reihe ist offen.'); return; }
+                    if (spoonAnim > 0) { showToast('Warte kurz – du löffelst gerade noch!'); return; }
+                    if (hammerAnim > 0) return;
+
+                    hammerAnim = 1.0;
+                    const activeHammer = HAMMERS[gameState.hammerLevel];
+                    d.hp -= activeHammer.power;
+                    d.shake = 0.25;
+                    spawnBurst(wp, GEM_TYPES[d.type].color, 7);
+
+                    if (d.hp <= 0) {
+                        sfxBreak();
+                        spawnBurst(wp, GEM_TYPES[d.type].color, 28, true);
+                        const totalSugar = Math.round(TABLEAU_SUGAR_DROP[d.tableau.index] * activeHammer.sugarBonus);
+                        const splitCount = totalSugar >= 12 ? 3 : totalSugar >= 6 ? 2 : 1;
+                        const perPile = Math.ceil(totalSugar / splitCount);
+                        let remaining = totalSugar;
+                        for (let k = 0; k < splitCount; k++) {
+                            const amt = Math.min(perPile, remaining);
+                            remaining -= amt;
+                            const dropX = Math.max(-22, Math.min(18, wp.x + (Math.random() - 0.5) * 20));
+                            const dropZ = TABLEAU_Z + 4.5 + Math.random() * 14.5;
+                            spawnSugarPile(new THREE.Vector3(dropX, 0, dropZ), GEM_TYPES[d.type].color, amt, wp.clone());
+                        }
+                        if (gameState.selectedSwapCell === d) {
+                            gameState.selectedSwapCell = null;
+                            swapHighlight.visible = false;
+                            updateHUD();
+                        }
+                        d.tableau.removeCell(d.r, d.c);
+                        d.tableau.collapseColumn(d.c);
+                    } else {
+                        sfxHit();
+                    }
+                    return;
+                }
+            }
+
+            if (!hammerOnly) {
+                const pileHits = raycaster.intersectObjects(sugarPiles, true);
+                if (pileHits.length > 0) {
+                    const pile = findRootPile(pileHits[0].object);
+                    if (pile && playerPos.distanceTo(pile.position) < 9.0) {
+                        scoopPile(pile);
+                    }
+                }
+            } else if (spoonAnim <= 0 && hammerAnim <= 0) {
+                hammerAnim = 1.0;
+                sfxHit();
+            }
+        }
+
+        // ============================================================
+        // 10. MAIN LOOP
+        // ============================================================
+        const clock = new THREE.Clock();
+        let matchTimer = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const tNow = clock.elapsedTime;
+
+            if (gameState.factoryBuilt && gameState.factorySugarBuffer >= 5) {
+                gameState.factoryPressProgress += dt;
+                fPress.position.y = 1.55 - Math.sin(gameState.factoryPressProgress * Math.PI * 3) * 0.14;
+                if (gameState.factoryPressProgress >= 1.2) {
+                    gameState.factoryPressProgress = 0;
+                    gameState.factorySugarBuffer -= 5;
+                    gameState.factoryCubeBuffer += 1;
+                    syncFactoryVisuals();
+                    sfxUpgrade();
+                }
+            } else {
+                fPress.position.y = 1.55;
+            }
+
+            if (gameState.comboTimer > 0) {
+                gameState.comboTimer -= dt;
+                if (gameState.comboTimer <= 0) gameState.comboCount = 0;
+            }
+
+            const speed = 9.5;
+            const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+            const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+            const move = new THREE.Vector3();
+            if (keys['KeyW'] || keys['ArrowUp']) move.add(fwd);
+            if (keys['KeyS'] || keys['ArrowDown']) move.sub(fwd);
+            if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
+            if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
+            if (move.lengthSq() > 0) {
+                move.normalize().multiplyScalar(speed * dt);
+                const nx = playerPos.x + move.x, nz = playerPos.z + move.z;
+                let hitX = false, hitZ = false;
+                for (const c of colliders) {
+                    if (Math.abs(nx - c.x) < c.hw + 0.45 && Math.abs(playerPos.z - c.z) < c.hd + 0.45) hitX = true;
+                    if (Math.abs(playerPos.x - c.x) < c.hw + 0.45 && Math.abs(nz - c.z) < c.hd + 0.45) hitZ = true;
+                }
+                if (!hitX) playerPos.x = nx;
+                if (!hitZ) playerPos.z = nz;
+                const dFromCenter = Math.hypot(playerPos.x, playerPos.z);
+                if (dFromCenter > 46) {
+                    playerPos.x *= 46 / dFromCenter;
+                    playerPos.z *= 46 / dFromCenter;
+                }
+            }
+            if (keys['Space'] && onGround) { velY = 7.2; onGround = false; }
+            velY -= 18 * dt;
+            playerPos.y += velY * dt;
+            if (playerPos.y <= 0) { playerPos.y = 0; velY = 0; onGround = true; }
+
+            if (playerPos.distanceTo(sellPos) < 4.2 && (gameState.sugar > 0 || gameState.sugarCubes > 0)) sellAllSugar();
+
+            if (gameState.skills.sugarMagnet && gameState.sugar < gameState.sugarCap) {
+                for (let i = sugarPiles.length - 1; i >= 0; i--) {
+                    const p = sugarPiles[i];
+                    if (p.userData.flying) continue;
+                    const dist = p.position.distanceTo(playerPos);
+                    if (dist < 4.8) {
+                        const take = Math.min(p.userData.amount, gameState.sugarCap - gameState.sugar);
+                        gameState.sugar += take;
+                        p.userData.amount -= take;
+                        if (p.userData.amount <= 0) {
+                            mainWorldGroup.remove(p);
+                            sugarPiles.splice(i, 1);
+                        }
+                        sfxScoop();
+                        updateHUD();
+                    }
+                }
+            }
+
+            playerGroup.visible = gameState.thirdPerson;
+            viewModelGroup.visible = !gameState.thirdPerson;
+            playerGroup.position.copy(playerPos);
+            playerGroup.rotation.y = yaw + Math.PI;
+            if (gameState.thirdPerson) {
+                camera.position.set(playerPos.x + Math.sin(yaw) * 4.5, playerPos.y + 2.8, playerPos.z + Math.cos(yaw) * 4.5);
+                camera.lookAt(playerPos.x, playerPos.y + 1.4, playerPos.z);
+            } else {
+                camera.position.set(playerPos.x, playerPos.y + 1.75, playerPos.z);
+                camera.rotation.order = 'YXZ';
+                camera.rotation.y = yaw;
+                camera.rotation.x = pitch;
+            }
+
+            if (gameState.skills.swap && shopModal.classList.contains('hidden')) {
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+                const hits = raycaster.intersectObjects(interactiveGems, true);
+                let found = null;
+                if (hits.length > 0) {
+                    const candidate = findRootGem(hits[0].object);
+                    if (candidate && candidate.userData.tableau.index < gameState.unlockedTableaus) found = candidate;
+                }
+                gameState.hoveredGem = found;
+                if (found) {
+                    const wp = new THREE.Vector3();
+                    found.getWorldPosition(wp);
+                    hoverHighlight.position.set(wp.x, wp.y, wp.z + 0.56);
+                    hoverHighlight.visible = true;
+                    const pulse = 1 + Math.sin(tNow * 8.5) * 0.14;
+                    hoverHighlight.scale.setScalar(pulse);
+                    crosshairEl.classList.add('target-active');
+                } else {
+                    hoverHighlight.visible = false;
+                    crosshairEl.classList.remove('target-active');
+                }
+            } else {
+                gameState.hoveredGem = null;
+                hoverHighlight.visible = false;
+                crosshairEl.classList.remove('target-active');
+            }
+
+            if (hammerAnim > 0) {
+                hammerAnim = Math.max(0, hammerAnim - dt * 4.8);
+                const s = Math.sin(hammerAnim * Math.PI);
+                hammerPivot.rotation.set(0.08 - s * 1.15, -0.22 + s * 0.25, 0.08 + s * 0.32);
+            } else {
+                hammerPivot.rotation.set(0.08, -0.22, 0.08);
+            }
+            if (spoonAnim > 0) {
+                spoonAnim = Math.max(0, spoonAnim - dt * 4.2);
+                const s = Math.sin(spoonAnim * Math.PI);
+                spoonPivot.rotation.set(0.08 - s * 0.9, 0.22 - s * 0.28, -0.08 - s * 0.32);
+            } else {
+                spoonPivot.rotation.set(0.08, 0.22, -0.08);
+            }
+
+            if (swapHighlight.visible) {
+                swapHighlight.rotation.z += dt * 2.5;
+                swapHighlight.scale.setScalar(1 + Math.sin(tNow * 6) * 0.08);
+            }
+
+            for (const m of interactiveGems) {
+                const d = m.userData;
+                if (m.position.y > d.targetY) m.position.y = Math.max(d.targetY, m.position.y - dt * 9.5);
+                if (d.shake > 0) { d.shake = Math.max(0, d.shake - dt); m.rotation.z = Math.sin(d.shake * 55) * 0.18; }
+                else m.rotation.z = 0;
+            }
+
+            for (const sg of siloGems) sg.rotation.y += dt * 0.6;
+
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const sw = shockwaves[i];
+                sw.userData.life -= dt;
+                const progress = 1 - Math.max(0, sw.userData.life / sw.userData.maxLife);
+                sw.scale.setScalar(1 + progress * sw.userData.expandSpeed);
+                sw.material.opacity = Math.max(0, 0.9 * (1 - progress));
+                if (sw.userData.life <= 0) { mainWorldGroup.remove(sw); shockwaves.splice(i, 1); }
+            }
+
+            for (const pile of sugarPiles) {
+                if (pile.userData.flying) {
+                    pile.userData.flightT += dt / pile.userData.flightDur;
+                    const t = Math.min(1, pile.userData.flightT);
+                    const x = pile.userData.startX + (pile.userData.targetX - pile.userData.startX) * t;
+                    const z = pile.userData.startZ + (pile.userData.targetZ - pile.userData.startZ) * t;
+                    const y = pile.userData.startY * (1 - t) + Math.sin(t * Math.PI) * pile.userData.arcHeight;
+                    pile.position.set(x, Math.max(0, y), z);
+                    pile.rotation.y += dt * 4.5;
+                    if (t >= 1) {
+                        pile.position.y = 0;
+                        pile.userData.flying = false;
+                        spawnBurst(new THREE.Vector3(x, 0.25, z), 0xffffff, 5, false);
+                    }
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.userData.life -= dt;
+                p.userData.vel.y -= 13 * dt;
+                p.position.addScaledVector(p.userData.vel, dt);
+                if (p.userData.rotSpeed) {
+                    p.rotation.x += p.userData.rotSpeed.x * dt;
+                    p.rotation.y += p.userData.rotSpeed.y * dt;
+                    p.rotation.z += p.userData.rotSpeed.z * dt;
+                }
+                p.scale.setScalar(Math.max(0.01, p.userData.life * 1.4));
+                if (p.userData.life <= 0) { mainWorldGroup.remove(p); particles.splice(i, 1); }
+            }
+
+            if (gameState.skills.match3) {
+                matchTimer += dt;
+                if (matchTimer > 0.9) {
+                    matchTimer = 0;
+                    for (let ti = 0; ti < gameState.unlockedTableaus; ti++) {
+                        resolveTableauMatches(tableaus[ti]);
+                    }
+                }
+            }
+
+            for (const e of elves) {
+                let target = null;
+                if (e.role === 'collector') {
+                    const deliverTarget = gameState.factoryBuilt ? factoryPos : sellPos;
+                    const mustDeliver = e.carryAmt >= e.maxCarry || (e.carryAmt > 0 && sugarPiles.length === 0);
+                    if (mustDeliver) {
+                        target = deliverTarget;
+                        if (e.mesh.position.distanceTo(deliverTarget) < 2.6) {
+                            if (gameState.factoryBuilt) {
+                                gameState.factorySugarBuffer += e.carryAmt;
+                                showToast(`Sammel-Alien lieferte ${e.carryAmt} Zucker an die Fabrik!`);
+                            } else {
+                                const earned = Math.round(e.carryAmt * 2 * getSellMultiplier());
+                                gameState.coins += earned;
+                                showToast(`Sammel-Alien verkaufte für +${earned} 🪙!`);
+                            }
+                            e.carryAmt = 0;
+                            if (e.packFill) { e.packFill.visible = false; e.packFill.scale.y = 0.01; e.packFill.position.y = -0.34; }
+                            sfxCoin();
+                            updateHUD();
+                        }
+                    } else if (sugarPiles.length > 0) {
+                        let bestPile = null, bestIdx = -1, bestDist = Infinity;
+                        for (let i = 0; i < sugarPiles.length; i++) {
+                            if (sugarPiles[i].userData.flying) continue;
+                            const dist = e.mesh.position.distanceTo(sugarPiles[i].position);
+                            if (dist < bestDist) { bestDist = dist; bestPile = sugarPiles[i]; bestIdx = i; }
+                        }
+                        if (bestPile) {
+                            target = bestPile.position;
+                            if (bestDist < 1.25) {
+                                const take = Math.min(e.maxCarry - e.carryAmt, bestPile.userData.amount);
+                                e.carryAmt += take;
+                                bestPile.userData.amount -= take;
+                                if (bestPile.userData.amount <= 0) {
+                                    mainWorldGroup.remove(bestPile);
+                                    sugarPiles.splice(bestIdx, 1);
+                                }
+                                if (e.packFill) {
+                                    const fillRatio = Math.max(0.05, e.carryAmt / e.maxCarry);
+                                    e.packFill.visible = true;
+                                    e.packFill.scale.y = fillRatio;
+                                    e.packFill.position.y = -0.34 + (0.68 * fillRatio) / 2;
+                                }
+                                sfxScoop();
+                            }
+                        }
+                    }
+                } else if (e.role === 'cubeBot') {
+                    target = e.carrying ? sellPos : factoryPos;
+                    if (e.mesh.position.distanceTo(target) < 2.6) {
+                        if (!e.carrying && gameState.factoryCubeBuffer > 0) {
+                            const take = Math.min(gameState.factoryCubeBuffer, e.maxCarry);
+                            gameState.factoryCubeBuffer -= take;
+                            e.carryAmt = take;
+                            e.carrying = true;
+                            if (e.packFill) e.packFill.visible = true;
+                            syncFactoryVisuals();
+                            updateHUD();
+                        } else if (e.carrying) {
+                            const earned = Math.round(e.carryAmt * 12 * getSellMultiplier());
+                            gameState.coins += earned;
+                            e.carryAmt = 0;
+                            e.carrying = false;
+                            if (e.packFill) e.packFill.visible = false;
+                            sfxCoin();
+                            showToast(`Würfel-Roboter verkaufte für +${earned} 🪙!`);
+                            updateHUD();
+                        }
+                    }
+                } else if (e.role === 'sugarTrans') {
+                    target = e.carrying ? sellPos : new THREE.Vector3(0, 0, 2);
+                    if (e.mesh.position.distanceTo(target) < 2.1) {
+                        if (!e.carrying && gameState.sugar > 0) {
+                            const take = Math.min(gameState.sugar, 4);
+                            gameState.sugar -= take; e.carryAmt = take; e.carrying = true; updateHUD();
+                        } else if (e.carrying) {
+                            gameState.coins += Math.round(e.carryAmt * 2 * getSellMultiplier());
+                            e.carryAmt = 0; e.carrying = false; sfxCoin(); updateHUD();
+                        }
+                    }
+                }
+                if (target) {
+                    const dir = new THREE.Vector3().subVectors(target, e.mesh.position);
+                    dir.y = 0;
+                    if (dir.length() > 0.25) {
+                        dir.normalize();
+                        const spd = e.role === 'cubeBot' ? 6.8 : 5.2;
+                        e.mesh.position.addScaledVector(dir, spd * dt);
+                        e.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        updateHUD();
+        console.info('[Sugar Rush] Aktuelle Version geladen (v3 – Gyro, Touch-Steuerung, Fix Verkauf, Highscore, Fabrik).');
+        animate();
+    </script>
+</body>
+</html>
