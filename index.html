@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Sugar Rush (v3 – Touch & Gyro)</title>
+    <title>Sugar Rush (v3.1 – Geheim-Kombo Fix)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <style>
@@ -168,13 +168,13 @@
 
     <!-- Bottom Center Compact Info Box -->
     <div class="fixed bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none hidden sm:block">
-        <div class="glass rounded-xl px-3.5 py-1.5 text-[11px] leading-tight text-center shadow-lg border border-white/15 max-w-[380px]">
+        <div class="glass rounded-xl px-3.5 py-1.5 text-[11px] leading-tight text-center shadow-lg border border-white/15 max-w-[420px]">
             <span class="font-bold text-cyan-200">WASD</span> Laufen ·
-            <span class="font-bold text-cyan-200">Klick</span> Abbauen / Löffeln ·
+            <span class="font-bold text-cyan-200">Klick/H</span> Hammer ·
+            <span class="font-bold text-amber-200">E</span> Löffel ·
             <span class="font-bold text-purple-200">Q</span> Tauschen ·
-            <span class="font-bold text-amber-200">E</span> Löffeln ·
             <span class="font-bold text-pink-200">V</span> Kamera ·
-            <span class="font-bold text-emerald-200">Tab</span> Werkstatt
+            <span class="font-bold text-emerald-200">Tab</span> Shop
         </div>
     </div>
 
@@ -1878,13 +1878,15 @@
 
         const crosshairEl = document.getElementById('crosshair');
         const shopModal = document.getElementById('shop-modal');
+
+        // Geheime Kombination: 1x Löffel, 2x Hammer, 3x Löffel, 4x Hammer -> +100.000 Münzen
         const SECRET_COMBO = ['S', 'H', 'H', 'S', 'S', 'S', 'H', 'H', 'H', 'H'];
         let secretComboInput = [];
         let secretComboTime = 0;
 
         function registerSecretAction(type) {
             const now = performance.now();
-            if (now - secretComboTime > 4000) secretComboInput = [];
+            if (now - secretComboTime > 6000) secretComboInput = [];
             secretComboTime = now;
             secretComboInput.push(type);
             if (secretComboInput.length > SECRET_COMBO.length) secretComboInput.shift();
@@ -2017,7 +2019,8 @@
             if (e.code === 'Tab' || e.code === 'KeyB') { e.preventDefault(); toggleShop(); }
             if (e.code === 'KeyV') document.getElementById('btn-view').click();
             if (e.code === 'KeyQ' && shopModal.classList.contains('hidden')) handleTelekinesisKey();
-            if (e.code === 'KeyE') scoopNearestPile();
+            if (e.code === 'KeyE' && shopModal.classList.contains('hidden')) scoopNearestPile();
+            if (e.code === 'KeyH' && shopModal.classList.contains('hidden')) performActionAtNDC(0, 0, true);
         });
         window.addEventListener('keyup', e => { keys[e.code] = false; });
 
@@ -2077,8 +2080,11 @@
                 const d = p.position.distanceTo(playerPos);
                 if (d < bestD) { bestD = d; best = p; }
             }
-            if (best) scoopPile(best);
-            else {
+            if (best) {
+                scoopPile(best);
+            } else {
+                spoonAnim = 1.0;
+                sfxScoop();
                 registerSecretAction('S');
                 showToast('Kein Zuckerhaufen in der Nähe.');
             }
@@ -2187,9 +2193,13 @@
                     const pile = findRootPile(pileHits[0].object);
                     if (pile && playerPos.distanceTo(pile.position) < 9.0) {
                         scoopPile(pile);
+                        return;
                     }
                 }
-            } else if (spoonAnim <= 0 && hammerAnim <= 0) {
+            }
+
+            // Hammer-Schwung auch ins Leere zählen (wichtig für Geheim-Kombo!)
+            if (spoonAnim <= 0 && hammerAnim <= 0) {
                 hammerAnim = 1.0;
                 registerSecretAction('H');
                 sfxHit();
@@ -2511,7 +2521,7 @@
         });
 
         updateHUD();
-        console.info('[Sugar Rush] Vollständige Version geladen (v3 – Gyro, Touch-Steuerung, Fix Verkauf, Highscore, Fabrik, Geheim-Kombo).');
+        console.info('[Sugar Rush] v3.1 geladen – Geheim-Kombo (1× Löffel, 2× Hammer, 3× Löffel, 4× Hammer) funktioniert jetzt überall (auch ins Leere & per Taste H/E).');
         animate();
     </script>
 </body>
