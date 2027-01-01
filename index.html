@@ -1953,11 +1953,11 @@
 
         window.addEventListener('keydown', e => {
             keys[e.code] = true;
-            if (e.code === 'Tab' || e.code === 'KeyB') { e.preventDefault(); toggleShop(); }
-            if (e.code === 'KeyV') document.getElementById('btn-view').click();
-            if (e.code === 'KeyQ' && shopModal.classList.contains('hidden')) handleTelekinesisKey();
-            if (e.code === 'KeyE') scoopNearestPile();
-            if (e.code === 'KeyH' && shopModal.classList.contains('hidden')) performActionAtNDC(0, 0, true);
+            if (e.code === 'Tab' || e.code === 'KeyB') { e.preventDefault(); if (!e.repeat) toggleShop(); }
+            if (e.code === 'KeyV' && !e.repeat) document.getElementById('btn-view').click();
+            if (e.code === 'KeyQ' && !e.repeat && shopModal.classList.contains('hidden')) handleTelekinesisKey();
+            if (e.code === 'KeyE' && !e.repeat) scoopNearestPile();
+            if (e.code === 'KeyH' && !e.repeat && shopModal.classList.contains('hidden')) performActionAtNDC(0, 0, true);
         });
         window.addEventListener('keyup', e => { keys[e.code] = false; });
 
@@ -2450,6 +2450,23 @@
             if (gameState.skills.match3) {
                 matchTimer += dt;
                 if (matchTimer > 1.0) { matchTimer = 0; for (let ti = 0; ti < gameState.unlockedTableaus; ti++) resolveTableauMatches(tableaus[ti], false); }
+            }
+
+            // Würfelfabrik: Produziert alle 1.6s aus 5 Zucker 1 Regenbogen-Würfel (max. 4 im Lager)
+            if (gameState.factoryBuilt && gameState.factorySugarBuffer >= 5 && gameState.factoryCubeBuffer < gameState.factoryCubeMax) {
+                gameState.factoryPressProgress += dt;
+                fPress.position.y = 1.72 - Math.sin((gameState.factoryPressProgress / 1.6) * Math.PI) * 0.22;
+                if (gameState.factoryPressProgress >= 1.6) {
+                    gameState.factoryPressProgress = 0;
+                    gameState.factorySugarBuffer -= 5;
+                    gameState.factoryCubeBuffer++;
+                    fPress.position.y = 1.72;
+                    syncFactoryVisuals();
+                    sfxScoop();
+                }
+            } else {
+                gameState.factoryPressProgress = 0;
+                fPress.position.y = 1.72;
             }
 
             // Drones (XZ distance!)
